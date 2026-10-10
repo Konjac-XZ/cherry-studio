@@ -28,7 +28,7 @@ vi.mock('@renderer/ipc', () => ({
 beforeEach(() => {
   vi.clearAllMocks()
   dataApiGetMock.mockResolvedValue([])
-  listModelsMock.mockResolvedValue([])
+  listModelsMock.mockResolvedValue({ models: [] })
 })
 
 describe('fetchResolvedProviderModels', () => {
@@ -55,15 +55,17 @@ describe('fetchResolvedProviderModels', () => {
   })
 
   it('keeps endpoint types returned by the provider when registry metadata also has endpoint types', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'new-api::agent/deepseek-v3.2',
-        providerId: 'new-api',
-        apiModelId: 'agent/deepseek-v3.2',
-        name: 'agent/deepseek-v3.2',
-        endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'new-api::agent/deepseek-v3.2',
+          providerId: 'new-api',
+          apiModelId: 'agent/deepseek-v3.2',
+          name: 'agent/deepseek-v3.2',
+          endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]
+        }
+      ]
+    })
     dataApiGetMock.mockResolvedValueOnce([
       {
         id: 'new-api::agent/deepseek-v3.2',
@@ -74,7 +76,7 @@ describe('fetchResolvedProviderModels', () => {
       }
     ])
 
-    const models = await fetchResolvedProviderModels('new-api')
+    const { models } = await fetchResolvedProviderModels('new-api')
 
     expect(models[0]).toMatchObject({
       name: 'DeepSeek V3.2',
@@ -83,16 +85,18 @@ describe('fetchResolvedProviderModels', () => {
   })
 
   it('infers a readable name when the provider returns only a raw model ID', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'custom::deepseek/deepseek-v4-flash',
-        providerId: 'custom',
-        apiModelId: 'deepseek/deepseek-v4-flash',
-        name: 'deepseek/deepseek-v4-flash'
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'custom::deepseek/deepseek-v4-flash',
+          providerId: 'custom',
+          apiModelId: 'deepseek/deepseek-v4-flash',
+          name: 'deepseek/deepseek-v4-flash'
+        }
+      ]
+    })
 
-    const models = await fetchResolvedProviderModels('custom')
+    const { models } = await fetchResolvedProviderModels('custom')
 
     expect(models[0]).toMatchObject({
       apiModelId: 'deepseek/deepseek-v4-flash',
@@ -101,15 +105,17 @@ describe('fetchResolvedProviderModels', () => {
   })
 
   it('uses registry reasoning controls while preserving discovered thinking support', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'ollama::qwen3:32b',
-        providerId: 'ollama',
-        apiModelId: 'qwen3:32b',
-        name: 'qwen3:32b',
-        capabilities: [MODEL_CAPABILITY.REASONING]
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'ollama::qwen3:32b',
+          providerId: 'ollama',
+          apiModelId: 'qwen3:32b',
+          name: 'qwen3:32b',
+          capabilities: [MODEL_CAPABILITY.REASONING]
+        }
+      ]
+    })
     dataApiGetMock.mockResolvedValueOnce([
       {
         id: 'ollama::qwen3:32b',
@@ -125,7 +131,9 @@ describe('fetchResolvedProviderModels', () => {
       }
     ])
 
-    const [model] = await fetchResolvedProviderModels('ollama')
+    const {
+      models: [model]
+    } = await fetchResolvedProviderModels('ollama')
 
     expect(model).toMatchObject({
       presetModelId: 'qwen3-32b',
@@ -138,14 +146,16 @@ describe('fetchResolvedProviderModels', () => {
   })
 
   it('uses the V1 name inferrer instead of the registry display name', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'dashscope::qwen1.5-1.8b-chat',
-        providerId: 'dashscope',
-        apiModelId: 'qwen1.5-1.8b-chat',
-        name: 'qwen1.5-1.8b-chat'
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'dashscope::qwen1.5-1.8b-chat',
+          providerId: 'dashscope',
+          apiModelId: 'qwen1.5-1.8b-chat',
+          name: 'qwen1.5-1.8b-chat'
+        }
+      ]
+    })
     dataApiGetMock.mockResolvedValueOnce([
       {
         id: 'dashscope::qwen1.5-1.8b-chat',
@@ -155,20 +165,22 @@ describe('fetchResolvedProviderModels', () => {
       }
     ])
 
-    const models = await fetchResolvedProviderModels('dashscope')
+    const { models } = await fetchResolvedProviderModels('dashscope')
 
     expect(models[0].name).toBe('Qwen 1.5 1.8B Chat')
   })
 
   it('uses the V1 name inferrer instead of an unmatched provider display name', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'custom::custom-model',
-        providerId: 'custom',
-        apiModelId: 'custom-model',
-        name: 'Provider Display Name'
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'custom::custom-model',
+          providerId: 'custom',
+          apiModelId: 'custom-model',
+          name: 'Provider Display Name'
+        }
+      ]
+    })
     dataApiGetMock.mockResolvedValueOnce([
       {
         id: 'custom::custom-model',
@@ -178,20 +190,22 @@ describe('fetchResolvedProviderModels', () => {
       }
     ])
 
-    const models = await fetchResolvedProviderModels('custom')
+    const { models } = await fetchResolvedProviderModels('custom')
 
     expect(models[0].name).toBe('Custom Model')
   })
 
   it('uses the V1 name inferrer when both upstream and registry provide names', async () => {
-    listModelsMock.mockResolvedValueOnce([
-      {
-        id: 'custom::model-v2',
-        providerId: 'custom',
-        apiModelId: 'model-v2',
-        name: 'My Server Label'
-      }
-    ])
+    listModelsMock.mockResolvedValueOnce({
+      models: [
+        {
+          id: 'custom::model-v2',
+          providerId: 'custom',
+          apiModelId: 'model-v2',
+          name: 'My Server Label'
+        }
+      ]
+    })
     dataApiGetMock.mockResolvedValueOnce([
       {
         id: 'custom::model-v2',
@@ -201,9 +215,9 @@ describe('fetchResolvedProviderModels', () => {
       }
     ])
 
-    await expect(fetchResolvedProviderModels('custom')).resolves.toEqual([
-      expect.objectContaining({ name: 'Model V2' })
-    ])
+    await expect(fetchResolvedProviderModels('custom')).resolves.toEqual({
+      models: [expect.objectContaining({ name: 'Model V2' })]
+    })
   })
 })
 

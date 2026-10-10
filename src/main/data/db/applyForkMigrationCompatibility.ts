@@ -8,16 +8,10 @@ import type { DbType } from './types'
  * Keep this compatibility policy outside the shared migration runner so the
  * downstream migration history has one explicit ownership boundary.
  */
-export function applyForkMigrationCompatibility(db: DbType): void {
-  // Personal V2 previews created this schema before it was regenerated after upstream migration 0018.
-  // Keep the appended migration replayable; reconcile SQLite's conditional column additions here.
-  ensureColumn(db, 'translate_history', 'model_id', 'text')
-  ensureColumn(db, 'translate_history', 'cache_key', 'text')
-  db.run(sql.raw('CREATE INDEX IF NOT EXISTS `translate_history_cache_key_idx` ON `translate_history` (`cache_key`)'))
-  db.run(sql.raw('CREATE INDEX IF NOT EXISTS `translate_history_model_id_idx` ON `translate_history` (`model_id`)'))
-
-  // Earlier fork builds used migration 0021 before upstream assigned it to paired devices.
-  if (hasForkMigration0021(db)) {
+export function prepareForkMigrationCompatibility(db: DbType): void {
+  // The retired fork journal skipped upstream's paired-device creation.
+  // Restore its baseline before the remote-access migration transforms it.
+  if (hasTable(db, '__drizzle_migrations') && hasForkMigration0021(db) && !hasTable(db, 'api_gateway_paired_device')) {
     db.run(
       sql.raw(`CREATE TABLE IF NOT EXISTS \`api_gateway_paired_device\` (
       \`id\` text PRIMARY KEY NOT NULL,
@@ -34,6 +28,15 @@ export function applyForkMigrationCompatibility(db: DbType): void {
       )
     )
   }
+}
+
+export function applyForkMigrationCompatibility(db: DbType): void {
+  // Personal V2 previews created this schema before it was regenerated after upstream migration 0018.
+  // Keep the appended migration replayable; reconcile SQLite's conditional column additions here.
+  ensureColumn(db, 'translate_history', 'model_id', 'text')
+  ensureColumn(db, 'translate_history', 'cache_key', 'text')
+  db.run(sql.raw('CREATE INDEX IF NOT EXISTS `translate_history_cache_key_idx` ON `translate_history` (`cache_key`)'))
+  db.run(sql.raw('CREATE INDEX IF NOT EXISTS `translate_history_model_id_idx` ON `translate_history` (`model_id`)'))
 
   if (hasRetiredPersonalMigrationCollision(db)) {
     ensureColumn(db, 'user_model', 'input_modalities_explicit', 'integer DEFAULT false NOT NULL')
@@ -67,6 +70,10 @@ export function applyForkMigrationCompatibility(db: DbType): void {
       )
     )
   }
+}
+
+function hasTable(db: DbType, name: string): boolean {
+  return db.all(sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${name} LIMIT 1`).length > 0
 }
 
 function ensureColumn(db: DbType, table: string, column: string, definition: string): void {

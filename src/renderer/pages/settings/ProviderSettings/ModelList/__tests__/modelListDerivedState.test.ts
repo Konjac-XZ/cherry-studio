@@ -8,6 +8,7 @@ import {
   applyModelFilters,
   calculateModelListDerivedState,
   countModelsInGroups,
+  groupModelEntries,
   groupModels,
   MODEL_LIST_CAPABILITY_FILTERS
 } from '../modelListDerivedState'
@@ -56,6 +57,17 @@ const models = [
 ] as any[]
 
 describe('modelListDerivedState', () => {
+  it('keeps numeric group names in the user-defined display order', () => {
+    const groupedModels = ['10', '2', '10'].map((group, index) => ({
+      ...models[0],
+      id: `openai::model-${index}`,
+      group
+    }))
+    const entries = groupModelEntries(groupedModels)
+
+    expect(entries.map(([name]) => name)).toEqual(['10', '2'])
+    expect(entries[0][1].map((model) => model.id)).toEqual(['openai::model-0', 'openai::model-2'])
+  })
   it('groups filtered models by first appearance and explicit group', () => {
     const groups = groupModels(applyModelFilters(models as any, '', 'all'))
 

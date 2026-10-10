@@ -37,6 +37,7 @@ const HealthAwareModelListItem: React.FC<HealthAwareModelListItemProps> = (props
 }
 
 interface ModelListSectionsProps {
+  scrollElement?: HTMLDivElement | null
   provider?: Provider
   isLoading: boolean
   hasNoModels: boolean
@@ -59,6 +60,7 @@ interface ModelListSectionsProps {
 }
 
 const ModelListSections: React.FC<ModelListSectionsProps> = ({
+  scrollElement,
   provider,
   isLoading,
   hasNoModels,
@@ -199,6 +201,7 @@ const ModelListSections: React.FC<ModelListSectionsProps> = ({
   return (
     <>
       <GroupedSortableVirtualList
+        externalScrollElement={scrollElement}
         groups={groups}
         className={modelListClasses.listScroller}
         role="list"

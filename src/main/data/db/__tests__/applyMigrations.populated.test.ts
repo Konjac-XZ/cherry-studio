@@ -70,6 +70,80 @@ describe('applyMigrations over a populated database', () => {
     rmSync(tempDir, { recursive: true, force: true })
   })
 
+  it('adds diagnostic history to a populated database and retains it after reopening', () => {
+    applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0026_clammy_the_renegades'))
+    const now = Date.now()
+    sqlite
+      .prepare(
+        'INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('existing', 'Existing', 'a0', now, now)
+
+    sqlite.close()
+    sqlite = new Database(join(tempDir, 'test.db'))
+    db = drizzle({ client: sqlite, casing: 'snake_case' })
+    applyMigrations(db, resolveMigrationsPath())
+
+    expect(sqlite.prepare('SELECT name FROM user_provider WHERE provider_id = ?').get('existing')).toEqual({
+      name: 'Existing'
+    })
+    sqlite
+      .prepare('INSERT INTO diagnostic_report (report_id, submitted_at, processing_status) VALUES (?, ?, ?)')
+      .run('report-1', now, 'pending')
+    sqlite.close()
+    sqlite = new Database(join(tempDir, 'test.db'))
+    expect(sqlite.prepare('SELECT report_id, submitted_at, processing_status FROM diagnostic_report').all()).toEqual([
+      { report_id: 'report-1', submitted_at: now, processing_status: 'pending' }
+    ])
+    expect(String(sqlite.pragma('integrity_check', { simple: true }))).toBe('ok')
+  })
+
+  it('preserves legacy paired devices and creates durable receipts with device cascade', () => {
+    sqlite.pragma('foreign_keys = ON')
+    applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0025_remote-access'))
+    const insertDevice = sqlite.prepare(`INSERT INTO api_gateway_paired_device
+      (id, name, platform, token_hash, created_at, updated_at)
+      VALUES (?, ?, 'ios', ?, 1000, 2000)`)
+    for (const id of ['phone', 'tablet']) insertDevice.run(id, id, id)
+    applyMigrations(db, resolveMigrationsPath())
+    expect(sqlite.prepare('SELECT * FROM api_gateway_paired_device ORDER BY id').all()).toEqual(
+      ['phone', 'tablet'].map((id) => ({
+        id,
+        name: id,
+        platform: 'ios',
+        created_at: 1000,
+        updated_at: 2000,
+        peer_identity: null,
+        configuration_grant_id: null,
+        agent_grant_id: null
+      }))
+    )
+    const insertReceipt = sqlite.prepare(`INSERT INTO remote_command
+      (device_id, grant_id, command_id, method, identity_digest, status, session_id, execution_id,
+       result, error, admitted_at, created_at, updated_at)
+      VALUES (?, ?, 'command', 'agent.messages.send', 'digest', 'applied', 'session', 'execution',
+              '{"executionId":"execution"}', NULL, 1000, 1000, 2000)`)
+    insertReceipt.run('phone', 'previous-grant')
+    insertReceipt.run('phone', 'current-grant')
+    insertReceipt.run('tablet', 'current-grant')
+    const owned = sqlite.prepare('SELECT * FROM remote_command ORDER BY device_id, grant_id').all() as Array<{
+      device_id: string
+    }>
+
+    applyMigrations(db, resolveMigrationsPath())
+    applyMigrations(db, resolveMigrationsPath())
+
+    expect(sqlite.prepare('SELECT * FROM remote_command ORDER BY device_id, grant_id').all()).toEqual(owned)
+    expect(sqlite.pragma('foreign_key_check')).toEqual([])
+    expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1)
+    expect(() => insertReceipt.run('deleted-device', 'old-grant')).toThrow('FOREIGN KEY constraint failed')
+    sqlite.prepare("DELETE FROM api_gateway_paired_device WHERE id = 'phone'").run()
+    expect(sqlite.prepare('SELECT * FROM remote_command').all()).toEqual(
+      owned.filter((row) => row.device_id === 'tablet')
+    )
+    expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok')
+  })
+
   /** Seed rows that exercise both `file_entry` variants plus a child reference. */
   function seedBaselineRows(): void {
     const now = Date.now()
@@ -110,17 +184,10 @@ describe('applyMigrations over a populated database', () => {
 
   it('repairs databases that used the fork 0021 before upstream assigned that number', () => {
     applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0021_majestic_molly_hayes'))
-    sqlite.exec(`CREATE TABLE translate_glossary (
-      id text PRIMARY KEY NOT NULL,
-      source_phrase text NOT NULL,
-      target_phrase text NOT NULL,
-      target_language text NOT NULL,
-      enabled integer NOT NULL,
-      created_at integer NOT NULL,
-      updated_at integer NOT NULL
-    )`)
+    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0027_fork-translation-glossary.sql'), 'utf8'))
     sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0021', 1788397124856)
 
+    applyMigrations(db, resolveMigrationsPath())
     applyMigrations(db, resolveMigrationsPath())
 
     expect(
@@ -129,7 +196,65 @@ describe('applyMigrations over a populated database', () => {
     expect(
       sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'translate_glossary'").get()
     ).toEqual({ name: 'translate_glossary' })
+    const columns = (sqlite.pragma('table_info(api_gateway_paired_device)') as Array<{ name: string }>).map(
+      (column) => column.name
+    )
+    expect(columns).toContain('peer_identity')
+    expect(columns).not.toContain('token_hash')
     expect(sqlite.pragma('foreign_key_check')).toEqual([])
+  })
+
+  it('preserves a populated fork glossary across the upstream remote-access upgrade', () => {
+    sqlite.pragma('foreign_keys = ON')
+    applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0025_remote-access'))
+    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0027_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0025', 1789804777917)
+    sqlite
+      .prepare(
+        'INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('existing', 'Existing', 'a0', 1000, 1000)
+    sqlite
+      .prepare(`INSERT INTO user_model
+      (id, provider_id, model_id, name, capabilities, supports_streaming, \`group\`, order_key, created_at, updated_at)
+      VALUES ('existing::model', 'existing', 'model', 'Model', '[]', 1, 'existing', 'a0', 1000, 2000)`)
+      .run()
+    sqlite
+      .prepare(
+        'INSERT INTO translate_language (lang_code, value, emoji, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('zh-CN', 'Chinese', '🇨🇳', 1000, 1000)
+    sqlite
+      .prepare(`INSERT INTO translate_glossary
+      (id, source_phrase, target_phrase, target_language, enabled, created_at, updated_at)
+      VALUES ('glossary', 'Cherry Studio', '樱桃工作室', 'zh-CN', 1, 1000, 2000)`)
+      .run()
+
+    applyMigrations(db, resolveMigrationsPath())
+    applyMigrations(db, resolveMigrationsPath())
+    sqlite.close()
+    sqlite = new Database(join(tempDir, 'test.db'))
+    db = drizzle({ client: sqlite, casing: 'snake_case' })
+    applyMigrations(db, resolveMigrationsPath())
+
+    expect(sqlite.prepare('SELECT * FROM translate_glossary').all()).toEqual([
+      {
+        id: 'glossary',
+        source_phrase: 'Cherry Studio',
+        target_phrase: '樱桃工作室',
+        target_language: 'zh-CN',
+        enabled: 1,
+        created_at: 1000,
+        updated_at: 2000
+      }
+    ])
+    expect(sqlite.prepare('SELECT * FROM remote_command').all()).toEqual([])
+    expect(sqlite.prepare('SELECT * FROM diagnostic_report').all()).toEqual([])
+    expect(sqlite.prepare('SELECT `group` FROM user_model WHERE id = ?').get('existing::model')).toEqual({
+      group: 'existing'
+    })
+    expect(sqlite.pragma('foreign_key_check')).toEqual([])
+    expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok')
   })
 
   it('classifies only proven heartbeat sessions while preserving conversation data', () => {

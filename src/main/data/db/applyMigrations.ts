@@ -6,7 +6,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 
 import { loggerService } from '@logger'
 
-import { applyForkMigrationCompatibility } from './applyForkMigrationCompatibility'
+import { applyForkMigrationCompatibility, prepareForkMigrationCompatibility } from './applyForkMigrationCompatibility'
 import { CUSTOM_SQL_STATEMENTS } from './customSqls'
 import type { DbType } from './types'
 
@@ -32,6 +32,7 @@ export function applyMigrations(db: DbType, migrationsFolder: string): void {
   const enforced = isForeignKeysEnforced(db)
   db.run(sql.raw('PRAGMA foreign_keys = OFF'))
   try {
+    prepareForkMigrationCompatibility(db)
     migrate(db, { migrationsFolder })
   } finally {
     db.run(sql.raw(`PRAGMA foreign_keys = ${enforced ? 'ON' : 'OFF'}`))

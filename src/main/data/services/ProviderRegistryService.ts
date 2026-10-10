@@ -993,6 +993,8 @@ class ProviderRegistryService {
     endpointType?: EndpointType
   ): ResolvedReasoningProfile {
     const profileProvider = this.findProfileProvider(provider)
+    if (profileProvider?.modelResolution?.source === 'provider')
+      return resolveReasoningProfileFromRegistry({ endpointType: undefined, format: { type: 'none' } })
     const modelProfileProvider = this.findNewApiModelProfileProvider(provider, model)
     const effectiveEndpoint = endpointType ?? resolveChatEndpointType(model.endpointTypes, provider.defaultChatEndpoint)
     const providerIds = Array.from(
@@ -1116,6 +1118,7 @@ class ProviderRegistryService {
     providerContext: ReasoningProviderContext,
     modelId: string
   ): {
+    providerModel?: Model
     presetModel: ProtoModelConfig | null
     registryOverride: ProtoProviderModelOverride | null
     reasoningProfile: ResolvedReasoningProfile
@@ -1123,6 +1126,24 @@ class ProviderRegistryService {
   } {
     const loader = this.getLoader()
     const presetProvider = this.resolveProviderPreset(providerContext.id, providerContext.presetProviderId)
+    if (presetProvider?.modelResolution?.source === 'provider') {
+      return {
+        presetModel: null,
+        registryOverride: null,
+        providerModel: {
+          ...presetProvider.modelResolution.defaults,
+          id: createUniqueModelId(providerContext.id, modelId),
+          providerId: providerContext.id,
+          apiModelId: modelId,
+          presetModelId: null,
+          name: modelId.split('/').pop() ?? modelId,
+          ownedBy: presetProvider.id,
+          isEnabled: true,
+          isHidden: false
+        },
+        reasoningProfile: resolveReasoningProfileFromRegistry({ endpointType: undefined, format: { type: 'none' } })
+      }
+    }
     const registryOverride = presetProvider ? loader.findOverride(presetProvider.id, modelId) : null
     const presetModel =
       loader.findModel(registryOverride?.modelId ?? modelId) ??
@@ -1164,12 +1185,14 @@ class ProviderRegistryService {
       if (!modelId || seen.has(modelId)) continue
       seen.add(modelId)
 
-      const { presetModel, registryOverride, reasoningProfile, serviceTierControl } = this.resolveModel(
+      const { providerModel, presetModel, registryOverride, reasoningProfile, serviceTierControl } = this.resolveModel(
         providerContext,
         modelId
       )
 
-      if (presetModel) {
+      if (providerModel) {
+        results.push(providerModel)
+      } else if (presetModel) {
         const model = mergePresetModel(
           presetModel,
           registryOverride,
@@ -1330,7 +1353,8 @@ class ProviderRegistryService {
    */
   getImageGenerationSupport(providerId: string, modelId: string): ImageGenerationSupport | null {
     getDataService('ProviderService').assertAvailable(providerId)
-    const { presetModel, registryOverride } = this.lookupModel(providerId, modelId)
+    const { providerModel, presetModel, registryOverride } = this.lookupModel(providerId, modelId)
+    if (providerModel) return providerModel.imageGeneration ?? null
     // Override wins — lets vendor-exclusive overrides declare their own
     // imageGeneration block without polluting the global models.json.
     if (registryOverride?.imageGeneration) return registryOverride.imageGeneration

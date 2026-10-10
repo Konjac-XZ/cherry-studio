@@ -11,8 +11,7 @@ import { applyModelGroupRename } from './modelLayout'
 import {
   calculateModelListDerivedState,
   countModelsInGroups,
-  groupModels,
-  type ModelGroups,
+  groupModelEntries,
   type ModelListCapabilityCounts,
   type ModelListCapabilityFilter
 } from './modelListDerivedState'
@@ -63,12 +62,13 @@ interface UseProviderModelListArgs {
 }
 
 type DisplayedSectionState = {
-  groups: ModelGroups
+  /** Ordered pairs rather than a record: see `groupModelEntries`. */
+  groupEntries: ReadonlyArray<readonly [string, Model[]]>
   displayEnabledModelCount: number
 }
 
-const toGroupSections = (groups: ModelGroups): ModelListGroupSection[] => {
-  return Object.entries(groups).map(([groupName, models]) => ({
+const toGroupSections = (groupEntries: ReadonlyArray<readonly [string, Model[]]>): ModelListGroupSection[] => {
+  return groupEntries.map(([groupName, models]) => ({
     groupName,
     items: models.map((model) => ({ model }))
   }))
@@ -143,11 +143,11 @@ export function useProviderModelList({ providerId, disabled = false }: UseProvid
   }, [models])
 
   const displayState = useMemo<DisplayedSectionState>(() => {
-    const groups = groupModels(derivedState.filteredModels)
+    const groupEntries = groupModelEntries(derivedState.filteredModels)
 
     return {
-      groups,
-      displayEnabledModelCount: countModelsInGroups(groups)
+      groupEntries,
+      displayEnabledModelCount: countModelsInGroups(groupEntries)
     }
   }, [derivedState.filteredModels])
 
@@ -302,7 +302,7 @@ export function useProviderModelList({ providerId, disabled = false }: UseProvid
     [layoutModels, onUpdateLayout]
   )
 
-  const enabledSections = useMemo(() => toGroupSections(displayState.groups), [displayState.groups])
+  const enabledSections = useMemo(() => toGroupSections(displayState.groupEntries), [displayState.groupEntries])
   const pendingModelIds = useMemo(() => new Set(Object.keys(pendingModelIdMap)), [pendingModelIdMap])
   const groupNames = useMemo(
     () => new Set(groupModelsByLayout(layoutModels).map(({ groupName }) => groupName)),

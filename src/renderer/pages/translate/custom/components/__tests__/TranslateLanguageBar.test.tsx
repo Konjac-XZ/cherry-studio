@@ -193,7 +193,7 @@ describe('TranslateLanguageBar', () => {
   it('invokes onExchange when swap button is clicked', () => {
     const props = baseProps()
     render(<TranslateLanguageBar {...props} />)
-    const swapButton = screen.getByRole('button', { name: 'translate.exchange.label' })
+    const swapButton = screen.getByRole('button', { name: 'common.swap' })
     fireEvent.click(swapButton)
     expect(props.onExchange).toHaveBeenCalled()
   })
@@ -202,7 +202,7 @@ describe('TranslateLanguageBar', () => {
     const props = baseProps()
     props.couldExchange = false
     render(<TranslateLanguageBar {...props} />)
-    const swapButton = screen.getByRole('button', { name: 'translate.exchange.label' })
+    const swapButton = screen.getByRole('button', { name: 'common.swap' })
     expect(swapButton).toHaveAttribute('disabled')
   })
 
@@ -230,7 +230,7 @@ describe('TranslateLanguageBar', () => {
     expect(within(pairButton).queryByText('🇺🇸')).not.toBeInTheDocument()
     expect(within(pairButton).queryByText('🇨🇳')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: sourceLanguageButtonName })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'translate.exchange.label' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.swap' })).toBeInTheDocument()
   })
 
   it('uses contained focus feedback on language trigger buttons', () => {
