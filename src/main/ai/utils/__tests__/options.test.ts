@@ -396,7 +396,7 @@ describe('buildCapabilityProviderOptions', () => {
     )
 
     expect(result.openai.reasoningSummary).toBe('detailed')
-    expect(result.openai.store).toBe(false)
+    expect(result.openai).not.toHaveProperty('store')
   })
 
   it('places compatible wire fields in the concrete provider namespace', () => {

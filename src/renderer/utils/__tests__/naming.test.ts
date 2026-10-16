@@ -306,6 +306,36 @@ describe('naming', () => {
   })
 
   describe('inferModelNameFromId', () => {
+    it.each([
+      ['ga', 'GA'],
+      ['GA', 'GA'],
+      ['asr', 'ASR'],
+      ['ASR', 'ASR'],
+      ['mt', 'MT'],
+      ['MT', 'MT'],
+      ['ocr', 'OCR'],
+      ['OCR', 'OCR'],
+      ['qwq', 'QwQ'],
+      ['QwQ', 'QwQ'],
+      ['QWQ', 'QwQ'],
+      ['mimo', 'MiMo'],
+      ['Mimo', 'MiMo'],
+      ['MiMo', 'MiMo'],
+      ['MIMO', 'MiMo'],
+      ['mimo-v2-flash', 'MiMo V2 Flash'],
+      ['oss', 'OSS'],
+      ['OSS', 'OSS'],
+      ['Oss', 'OSS'],
+      ['gpt-oss-120b', 'GPT OSS 120B'],
+      ['qwen-plus-ga', 'Qwen Plus GA'],
+      ['qwen3-asr-flash', 'Qwen 3 ASR Flash'],
+      ['qwen-mt-plus', 'Qwen MT Plus'],
+      ['deepseek-ocr', 'DeepSeek OCR'],
+      ['Qwen/qwq-32b', 'QwQ 32B']
+    ])('preserves protected capitalization in %s as %s', (id, expectedName) => {
+      expect(inferModelNameFromId(id)).toBe(expectedName)
+    })
+
     it('infers readable names from common model id patterns', () => {
       expect(inferModelNameFromId('deepseek-v4-flash')).toBe('DeepSeek V4 Flash')
       expect(inferModelNameFromId('deepseek/deepseek-v4-flash')).toBe('DeepSeek V4 Flash')

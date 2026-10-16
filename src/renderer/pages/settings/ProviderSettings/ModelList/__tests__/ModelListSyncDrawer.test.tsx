@@ -159,6 +159,49 @@ describe('ModelListSyncDrawer', () => {
     vi.clearAllMocks()
   })
 
+  it.each(['', 'Model'])(
+    'sorts returned groups and their models lexicographically with search %j',
+    async (searchText) => {
+      const user = userEvent.setup()
+      const returnedModels = [
+        ['Zebra', 'Model Z'],
+        ['2', 'Model 2'],
+        ['Alpha', 'Model B'],
+        ['10', 'Model 10'],
+        ['Alpha', 'Model A'],
+        ['2', 'Model 10']
+      ].map(([group, name], index) => ({
+        ...allModels[0],
+        id: `openai::returned-${index}` as Model['id'],
+        apiModelId: `returned-${index}`,
+        group,
+        name
+      }))
+      const originalOrder = returnedModels.map((model) => model.id)
+      renderDrawer({ allModels: returnedModels, localModels: [] })
+
+      if (searchText) {
+        await user.type(screen.getByPlaceholderText('settings.models.manage.search_models_placeholder'), searchText)
+      }
+
+      expect(screen.getAllByRole('button', { name: /^(?:10|2|Alpha|Zebra) \d+$/ })).toEqual([
+        screen.getByRole('button', { name: '10 1' }),
+        screen.getByRole('button', { name: '2 2' }),
+        screen.getByRole('button', { name: 'Alpha 2' }),
+        screen.getByRole('button', { name: 'Zebra 1' })
+      ])
+      expect(screen.getAllByText(/^Model [A-Z\d]+$/).map((element) => element.textContent)).toEqual([
+        'Model 10',
+        'Model 10',
+        'Model 2',
+        'Model A',
+        'Model B',
+        'Model Z'
+      ])
+      expect(returnedModels.map((model) => model.id)).toEqual(originalOrder)
+    }
+  )
+
   it('renders the provider model management drawer', () => {
     renderDrawer()
 

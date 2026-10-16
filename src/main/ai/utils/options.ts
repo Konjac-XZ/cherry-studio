@@ -341,7 +341,7 @@ function buildOpenAIProviderOptions(
     }
   }
 
-  return { openai: { ...providerOptions, store: false } }
+  return { openai: providerOptions }
 }
 
 /**

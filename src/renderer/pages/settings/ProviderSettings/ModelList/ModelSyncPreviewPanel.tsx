@@ -1,3 +1,4 @@
+import { sortBy } from 'es-toolkit/compat'
 import { ChevronRight, CircleHelp, Minus, Plus } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -226,7 +227,17 @@ export default function ModelSyncPreviewPanel(props: ModelSyncPreviewPanelProps)
     flattenSingleGroup = false
   } = props
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
-  const entries = useMemo(() => Object.entries(modelGroups).filter(([, models]) => models.length > 0), [modelGroups])
+  const entries = useMemo(
+    () =>
+      sortBy(
+        Object.entries(modelGroups).filter(([, models]) => models.length > 0),
+        [0]
+      ).map(([groupName, models]): [string, Model[]] => [
+        groupName,
+        sortBy(models, [(model) => model.name || modelIdLine(model), modelIdLine])
+      ]),
+    [modelGroups]
+  )
   const virtualRows = useMemo<ManageVirtualRow[]>(() => {
     if (flattenSingleGroup && entries.length === 1) {
       return entries[0][1].map(

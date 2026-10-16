@@ -1046,7 +1046,7 @@ describe('buildAgentParams web-tool routing', () => {
     expect(result.tools?.web_search).toBe(clientSearchEntry.tool)
     expect(result.plugins.some((plugin) => plugin.name === 'webSearch')).toBe(false)
   })
-  it('disables Responses storage for assistant-backed calls too', async () => {
+  it('omits the default Responses store parameter for assistant-backed calls', async () => {
     resolveProviderAiSdkConfigMock.mockResolvedValue({
       config: { providerId: 'openai', providerSettings: {} },
       credentialReceipt: { attribution: 'unknown' }
@@ -1072,7 +1072,23 @@ describe('buildAgentParams web-tool routing', () => {
       assistant
     })
 
-    expect(result.options.providerOptions?.openai).toMatchObject({ store: false })
+    let requestBody: Record<string, unknown> | undefined
+    const sdkModel = createOpenAI({
+      apiKey: 'sk-test',
+      baseURL: 'https://example.com/v1',
+      fetch: async (_input, init) => {
+        requestBody = JSON.parse(String(init?.body))
+        throw new Error('request captured')
+      }
+    }).responses('gpt-5.6')
+
+    await expect(
+      sdkModel.doGenerate({
+        prompt: [{ role: 'user', content: [{ type: 'text', text: 'Run the task.' }] }],
+        providerOptions: result.options.providerOptions
+      })
+    ).rejects.toThrow('request captured')
+    expect(requestBody).not.toHaveProperty('store')
   })
 
   it.each([
@@ -1272,10 +1288,11 @@ describe('buildAgentParams assistant-less reasoning', () => {
     await expect(sdkModel.doGenerate({ prompt, providerOptions: result.options.providerOptions })).rejects.toThrow(
       'request captured'
     )
-    expect(requestBody).toMatchObject({ store: false, reasoning: { effort: 'none' } })
+    expect(requestBody).toMatchObject({ reasoning: { effort: 'none' } })
+    expect(requestBody).not.toHaveProperty('store')
   })
 
-  it('serializes gateway reasoning overrides with Responses storage disabled', async () => {
+  it('serializes gateway reasoning overrides without a default Responses store parameter', async () => {
     resolveProviderAiSdkConfigMock.mockResolvedValue({
       config: { providerId: 'newapi', providerSettings: {} },
       credentialReceipt: { attribution: 'unknown' }
@@ -1318,7 +1335,8 @@ describe('buildAgentParams assistant-less reasoning', () => {
         providerOptions: result.options.providerOptions
       })
     ).rejects.toThrow('request captured')
-    expect(requestBody).toMatchObject({ store: false, reasoning: { effort: 'none' } })
+    expect(requestBody).toMatchObject({ reasoning: { effort: 'none' } })
+    expect(requestBody).not.toHaveProperty('store')
   })
 
   it('serializes reasoning.summary when a compatible Responses endpoint explicitly opts in', async () => {
@@ -1376,9 +1394,9 @@ describe('buildAgentParams assistant-less reasoning', () => {
       })
     ).rejects.toThrow('request captured')
     expect(requestBody).toMatchObject({
-      store: false,
       reasoning: { effort: 'high', summary: 'detailed' }
     })
+    expect(requestBody).not.toHaveProperty('store')
   })
 
   it('omits reasoning.summary for a Responses endpoint without explicit support', async () => {
