@@ -6,6 +6,7 @@
 !cherry-electron-dev
 !cherry-pr-test
 !cherry-regression-test
+!cherry-remote-build
 !create-skill
 !gh-create-issue
 !gh-create-pr

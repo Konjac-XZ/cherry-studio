@@ -1,3 +1,17 @@
+## Fork Build Policy (MUST FOLLOW)
+
+For this fork, check changes on the development computer, then synchronize the
+committed revision via Git to **MyServer-Windows** for all builds and compilation.
+Read [Cherry Remote Build](.agents/skills/cherry-remote-build/SKILL.md) before
+choosing validation commands, synchronizing source, or launching a build.
+
+This policy overrides local build, install-hook, native-rebuild, and development
+launch steps elsewhere in these instructions and the repository skills. Local
+lint, formatting, non-emitting type checks, documentation checks, and focused
+tests are allowed; commands that also build must be split as described in the
+skill. Documentation-only changes need local documentation/skill checks and Git
+synchronization, with no compilation required.
+
 ## Guiding Principles (MUST FOLLOW)
 
 ### Mindset

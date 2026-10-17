@@ -10,6 +10,8 @@
 !cherry-pr-test/**
 !cherry-regression-test/
 !cherry-regression-test/**
+!cherry-remote-build/
+!cherry-remote-build/**
 !create-skill/
 !create-skill/**
 !gh-create-issue/
