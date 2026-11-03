@@ -1,3 +1,4 @@
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModelV3StreamPart, LanguageModelV3Usage } from '@ai-sdk/provider'
 import { wrapLanguageModel } from 'ai'
 import type { LanguageModelMiddleware } from 'ai'
@@ -79,6 +80,65 @@ describe('usage capture at the billing point sees reconciled cache buckets', () 
   beforeEach(() => {
     recordInvocation.mockClear()
   })
+
+  it.each([false, true])(
+    'records full Anthropic input through a compatible endpoint (stream: %s)',
+    async (streaming) => {
+      const usage = {
+        input_tokens: 4,
+        prompt_tokens: 4,
+        cache_creation_input_tokens: 1271,
+        cache_read_input_tokens: 0,
+        cache_creation: { ephemeral_5m_input_tokens: 1271, ephemeral_1h_input_tokens: 0 },
+        cache_write_tokens: 1271,
+        cache_read_tokens: 0,
+        completion_tokens: 1500,
+        output_tokens: 1500,
+        total_tokens: 1504
+      }
+      const response = {
+        id: 'response-1',
+        created: 0,
+        model: 'claude-haiku',
+        choices: [
+          {
+            index: 0,
+            delta: { content: 'hello' },
+            message: { role: 'assistant', content: 'hello' },
+            finish_reason: 'stop'
+          }
+        ],
+        usage
+      }
+      const provider = createOpenAICompatible({
+        name: 'compatible',
+        baseURL: 'https://example.test/v1',
+        fetch: async () =>
+          new Response(streaming ? `data: ${JSON.stringify(response)}\n\ndata: [DONE]\n\n` : JSON.stringify(response), {
+            headers: { 'content-type': streaming ? 'text/event-stream' : 'application/json' }
+          })
+      })
+      const wrapped = await buildWrappedModel(provider.chatModel('claude-haiku'))
+
+      if (streaming) {
+        const { stream } = await wrapped.doStream({ prompt: [] })
+        for await (const _ of stream as unknown as AsyncIterable<unknown>) void _
+      } else {
+        await wrapped.doGenerate({ prompt: [] })
+      }
+
+      expect(recordInvocation.mock.calls).toHaveLength(1)
+      expect(recordInvocation.mock.calls[0]?.[0].usage).toEqual({
+        inputTokens: 1275,
+        outputTokens: 1500,
+        totalTokens: 2775,
+        reasoningTokens: 0,
+        noCacheTokens: 4,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 1271
+      })
+    }
+  )
 
   it('records reconciled buckets for a non-streaming call', async () => {
     const wrapped = await buildWrappedModel({

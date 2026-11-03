@@ -16,15 +16,13 @@ export {
   normalizeFlatV3Usage as normalizeGatewayUsage
 } from '@main/ai/utils/usageNormalize'
 
-/**
- * Reads the Anthropic cache buckets out of raw usage. The gateway reports them only
- * there — never as the sibling usage fields an adapter maps.
- */
+/** Reconcile raw Anthropic cache buckets with the adapter's input total. */
 function withRawAnthropicCacheUsage(usage: LanguageModelV3Usage): LanguageModelV3Usage {
   if (!isPlainObject(usage) || !isPlainObject(usage.raw)) return usage
 
   const { raw } = usage
-  const toCount = (value: unknown) => (typeof value === 'number' ? value : undefined)
+  const toCount = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
   const rawRead = toCount(raw.cache_read_input_tokens)
   const rawWrite = toCount(raw.cache_creation_input_tokens)
   if (rawRead === undefined && rawWrite === undefined) return usage
@@ -35,6 +33,21 @@ function withRawAnthropicCacheUsage(usage: LanguageModelV3Usage): LanguageModelV
   const cacheRead = rawRead ?? inputTokens?.cacheRead
   const cacheWrite = rawWrite ?? inputTokens?.cacheWrite
   const total = inputTokens?.total
+  const rawNoCache = toCount(raw.input_tokens)
+
+  // Some compatible endpoints copy Anthropic's uncached input into prompt_tokens.
+  // Recognize that explicit alias before treating the cache buckets as inclusive.
+  if (rawNoCache !== undefined && rawNoCache === total && toCount(raw.prompt_tokens) === total) {
+    return {
+      ...usage,
+      inputTokens: {
+        total: rawNoCache + (cacheRead ?? 0) + (cacheWrite ?? 0),
+        noCache: rawNoCache,
+        cacheRead,
+        cacheWrite
+      }
+    }
+  }
 
   if (typeof total !== 'number') {
     // Without a prompt total there is no sum invariant to reconcile: surface the buckets

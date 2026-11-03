@@ -53,6 +53,60 @@ describe('gatewayUsageNormalizeFeature', () => {
 })
 
 describe('raw Anthropic cache bucket reconciliation', () => {
+  it.each([
+    { noCache: 4, read: 0, write: 1271 },
+    { noCache: 4, read: 12000, write: 0 },
+    { noCache: 400, read: 100, write: 50 }
+  ])(
+    'includes native cache buckets when a compatible prompt count is uncached-only: %j',
+    async ({ noCache, read, write }) => {
+      const middleware = await getGatewayUsageNormalizeMiddleware()
+      const raw = {
+        input_tokens: noCache,
+        prompt_tokens: noCache,
+        output_tokens: 1500,
+        completion_tokens: 1500,
+        total_tokens: noCache + 1500,
+        cache_creation_input_tokens: write,
+        cache_read_input_tokens: read,
+        cache_creation: { ephemeral_5m_input_tokens: write, ephemeral_1h_input_tokens: 0 },
+        cache_write_tokens: write,
+        cache_read_tokens: read
+      }
+      const usage = {
+        inputTokens: { total: noCache, noCache, cacheRead: 0 },
+        outputTokens: { total: 1500 },
+        raw
+      }
+
+      const result = await middleware.wrapGenerate!({ doGenerate: async () => ({ usage }) as never } as never)
+
+      expect(result.usage.inputTokens).toEqual({
+        total: noCache + read + write,
+        noCache,
+        cacheRead: read,
+        cacheWrite: write
+      })
+      expect(result.usage.outputTokens).toEqual({ total: 1500 })
+      expect(result.usage.raw).toEqual(raw)
+      const repeated = await middleware.wrapGenerate!({ doGenerate: async () => result } as never)
+      expect(repeated.usage).toEqual(result.usage)
+    }
+  )
+
+  it('does not add cache buckets again when compatible prompt_tokens already includes them', async () => {
+    const middleware = await getGatewayUsageNormalizeMiddleware()
+    const usage = {
+      inputTokens: { total: 1275, noCache: 1275, cacheRead: 0 },
+      outputTokens: { total: 1500 },
+      raw: { input_tokens: 4, prompt_tokens: 1275, cache_creation_input_tokens: 1271, cache_read_input_tokens: 0 }
+    }
+
+    const result = await middleware.wrapGenerate!({ doGenerate: async () => ({ usage }) as never } as never)
+
+    expect(result.usage.inputTokens).toEqual({ total: 1275, noCache: 4, cacheRead: 0, cacheWrite: 1271 })
+  })
+
   // Genuine Anthropic semantics: raw input_tokens is the UNCACHED count; the gateway's flat
   // inputTokens is the prompt total inclusive of the cache buckets.
   it('reconciles noCache and surfaces raw buckets from flat gateway usage', async () => {

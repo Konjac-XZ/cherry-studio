@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/implemented/bug-fix/2026-11-03-compatible-anthropic-input-usage.md
+2026-11-03-compatible-anthropic-input-usage.md: b195388c6d66d96c3f1d3d4bd9ff0408be93f15f
+2026-11-03-compatible-anthropic-input-usage.zh.md: fcc1f42438acb13bb7e808cbbfdece4b37f0992a
