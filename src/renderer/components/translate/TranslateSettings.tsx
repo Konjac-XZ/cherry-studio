@@ -833,7 +833,7 @@ const RegexRulesSettings: FC<{
       {
         id: `regex-${Date.now()}-${rules.length}`,
         pattern: '',
-        flags: 'g',
+        flags: 'gmi',
         replacement: '',
         enabled: true,
         stage

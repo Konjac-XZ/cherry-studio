@@ -529,24 +529,33 @@ describe('TranslateSettings', () => {
     expect(screen.queryByText('translate.settings.group_json_view')).toBeNull()
   })
 
-  it('groups before and after regex rules in one card and places JSON settings immediately after it', async () => {
-    render(<TranslateSettings visible onClose={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+  it.each(['before', 'after'] as const)(
+    'creates %s regex rules with global, multiline, case-insensitive flags',
+    async (stage) => {
+      render(<TranslateSettings visible onClose={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
 
-    const beforeGroup = screen.getByRole('group', { name: 'translate.settings.regex_rules.before_translation' })
-    expect(screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })).toBeInTheDocument()
+      const beforeGroup = screen.getByRole('group', { name: 'translate.settings.regex_rules.before_translation' })
+      expect(
+        screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })
+      ).toBeInTheDocument()
 
-    const regexTitle = screen.getByText('translate.settings.regex_rules.title')
-    const jsonTitle = screen.getByText('translate.settings.group_json_view')
-    expect(regexTitle.compareDocumentPosition(jsonTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const regexTitle = screen.getByText('translate.settings.regex_rules.title')
+      const jsonTitle = screen.getByText('translate.settings.group_json_view')
+      expect(regexTitle.compareDocumentPosition(jsonTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    fireEvent.click(within(beforeGroup).getByRole('button', { name: 'common.add' }))
-    await waitFor(() =>
-      expect(fallbackSetter).toHaveBeenCalledWith([
-        expect.objectContaining({ stage: 'before', pattern: '', flags: 'g', replacement: '' })
-      ])
-    )
-  })
+      const targetGroup =
+        stage === 'before'
+          ? beforeGroup
+          : screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })
+      fireEvent.click(within(targetGroup).getByRole('button', { name: 'common.add' }))
+      await waitFor(() =>
+        expect(fallbackSetter).toHaveBeenCalledWith([
+          expect.objectContaining({ stage, pattern: '', flags: 'gmi', replacement: '' })
+        ])
+      )
+    }
+  )
 
   it('previews each regex stage against temporary input through a selected rule step', async () => {
     MockUsePreferenceUtils.setPreferenceValue('feature.translate.post_processing.regex_rules', [
