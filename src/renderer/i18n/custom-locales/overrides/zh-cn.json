@@ -39,7 +39,6 @@
   "library.config.agent.field.runtime.option_description.pi": "响应更快，开销更低",
   "library.config.basic.context_truncate_threshold": "工具输出截断阈值 (字符)",
   "library.config.basic.model_not_found": "模型未找到 (可能被删除):{{id}}",
-  "library.config.dialogs.edit.prompt_tab": "提示词",
   "library.config.knowledge.empty_desc": "关联知识库后, 助手可以根据文档内容回答问题",
   "library.config.tools.empty_desc": "添加 MCP 服务后, 助手可以调用外部工具",
   "library.create_menu.create": "新建 {{type}}",
