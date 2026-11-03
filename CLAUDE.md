@@ -5,6 +5,10 @@ committed revision via Git to **MyServer-Windows** for all builds and compilatio
 Read [Cherry Remote Build](.agents/skills/cherry-remote-build/SKILL.md) before
 choosing validation commands, synchronizing source, or launching a build.
 
+If the build host has network problems, reuse the development computer's local
+proxy through an SSH reverse tunnel. Discover the active local proxy endpoint
+and apply the corresponding proxy settings to the remote build process.
+
 This policy overrides local build, install-hook, native-rebuild, and development
 launch steps elsewhere in these instructions and the repository skills. Local
 lint, formatting, non-emitting type checks, documentation checks, and focused
