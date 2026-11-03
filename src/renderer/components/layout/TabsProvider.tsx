@@ -366,7 +366,7 @@ export function TabsProvider({
     (id: string) => {
       const targetTab = projectedTabsRef.current.find((t) => t.id === id)
       if (!targetTab) return
-      if (id === activeTabId && !targetTab.isDormant) return
+      if (id === activeTabIdRef.current && !targetTab.isDormant) return
 
       // If a dormant tab was awakened, log it
       if (targetTab.isDormant) {
@@ -379,7 +379,7 @@ export function TabsProvider({
       )
       commitTabs(nextTabs, id)
     },
-    [activeTabId, commitTabs]
+    [commitTabs]
   )
 
   const updateTab = useCallback(
@@ -614,13 +614,9 @@ export function TabsProvider({
    */
   const attachTab = useCallback(
     (tab: Tab) => {
-      if (projectedTabsRef.current.some((existing) => existing.id === tab.id)) {
-        setActiveTab(tab.id)
-      } else {
-        addTab(tab)
-      }
+      openTab(tab.url, tab)
     },
-    [addTab, setActiveTab]
+    [openTab]
   )
 
   // Listen for tab attach requests (from Main Process)

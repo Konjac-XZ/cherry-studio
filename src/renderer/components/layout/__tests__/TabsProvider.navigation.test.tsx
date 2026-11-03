@@ -114,3 +114,66 @@ describe('singleton page navigation', () => {
     })
   })
 })
+
+describe('legacy reattachment and batched activation', () => {
+  it.each([
+    { name: 'cold default', incomingId: 'detached', pinned: false },
+    { name: 'same ID', incomingId: 'home', pinned: false },
+    { name: 'pinned page', incomingId: 'detached', pinned: true }
+  ])('reattaches the incoming conversation onto the $name page', ({ incomingId, pinned }) => {
+    if (pinned)
+      MockUseCacheUtils.setPersistCacheValue('ui.tab.pinned_tabs', [
+        { id: 'home', type: 'route', url: '/app/chat?topicId=old', title: 'Old', isPinned: true }
+      ])
+    const { result, rerender } = renderNavigation()
+    act(() =>
+      result.current.tabs.attachTab({
+        id: incomingId,
+        type: 'route',
+        url: '/app/chat?topicId=returned#message',
+        title: 'Returned topic',
+        icon: 'emoji:🍒',
+        metadata: { returned: true },
+        isPinned: false
+      })
+    )
+
+    expect(result.current.tabs.tabs).toHaveLength(1)
+    rerender()
+    expect(result.current.tabs.activeTab).toMatchObject({
+      id: 'home',
+      url: '/app/chat?topicId=returned#message',
+      title: 'Returned topic',
+      icon: 'emoji:🍒',
+      metadata: { returned: true },
+      isDormant: false
+    })
+    expect(Boolean(result.current.tabs.activeTab?.isPinned)).toBe(pinned)
+  })
+
+  it.each(['open', 'attach', 'activate'] as const)(
+    'honors the last %s request when a batch returns to its original page',
+    (entry) => {
+      const { result } = renderNavigation()
+      act(() => {
+        const notesId = result.current.tabs.openTab('/app/notes', { id: 'notes' })
+        if (entry === 'open') result.current.tabs.openTab('/app/chat?topicId=last#message')
+        else if (entry === 'attach')
+          result.current.tabs.attachTab({
+            id: 'incoming',
+            type: 'route',
+            url: '/app/chat?topicId=last#message',
+            title: 'Last'
+          })
+        else {
+          result.current.tabs.setActiveTab(notesId)
+          result.current.tabs.setActiveTab('home')
+        }
+      })
+      expect(result.current.tabs.activeTabId).toBe('home')
+      expect(result.current.tabs.activeTab?.isDormant).toBe(false)
+      if (entry !== 'activate') expect(result.current.tabs.activeTab?.url).toBe('/app/chat?topicId=last#message')
+      expect(result.current.tabs.tabs).toHaveLength(2)
+    }
+  )
+})
