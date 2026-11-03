@@ -371,7 +371,7 @@ export class PreferenceService extends BaseService {
         bootConfigService.persist()
         return
       }
-      bootConfigService.set(route.key, value)
+      bootConfigService.set(route.key, value as BootConfigSchema[BootConfigKey])
       try {
         bootConfigService.persist()
       } catch (error) {

@@ -19,6 +19,7 @@ import {
   installAgentCheckpoint as installLegacyCheckpoint
 } from '@cherrystudio/remote-protocol-v0/agent'
 import {
+  type AgentCheckpointDescriptor,
   type AgentCheckpointPage,
   type AgentEventBatch,
   type AgentProjection,
@@ -274,7 +275,7 @@ describe('remote agent access', () => {
     }
     return projection
   }
-  const installCheckpoint = async (subscriptionId: string, descriptor: { checkpointId: string; pageCount: number }) => {
+  const installCheckpoint = async (subscriptionId: string, descriptor: AgentCheckpointDescriptor) => {
     const pages: AgentCheckpointPage[] = []
     for (let cursor: string | undefined; pages.length < descriptor.pageCount;) {
       const page: AgentCheckpointPage = await call('agent.checkpoints.read', {
