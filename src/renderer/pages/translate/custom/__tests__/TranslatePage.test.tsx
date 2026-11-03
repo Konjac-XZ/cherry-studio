@@ -19,7 +19,7 @@ const fileMock = vi.hoisted(() => ({
   onSelectFile: vi.fn(),
   readText: vi.fn(),
   readExternal: vi.fn(),
-  startJob: vi.fn(),
+  startTask: vi.fn(),
   getFileExtension: vi.fn(() => 'txt'),
   isTextFile: vi.fn(),
   getPathForFile: vi.fn(),
@@ -28,7 +28,7 @@ const fileMock = vi.hoisted(() => ({
   get: vi.fn()
 }))
 
-const useJobMock = vi.hoisted(() => vi.fn())
+const useFileProcessingTaskMock = vi.hoisted(() => vi.fn())
 const uuidMock = vi.hoisted(() => vi.fn(() => 'abort-key'))
 const ipcRequestMock = vi.hoisted(() => vi.fn())
 const ipcEventHandlers = vi.hoisted(() => new Map<string, (payload: unknown) => void>())
@@ -193,8 +193,8 @@ vi.mock('@renderer/hooks/useFiles', () => ({
   })
 }))
 
-vi.mock('@renderer/hooks/useJob', () => ({
-  useJob: useJobMock
+vi.mock('@renderer/hooks/useFileProcessingTask', () => ({
+  useFileProcessingTask: useFileProcessingTaskMock
 }))
 
 vi.mock('@renderer/hooks/useModel', () => ({
@@ -545,7 +545,7 @@ describe('TranslatePage', () => {
     fileMock.onSelectFile.mockReset()
     fileMock.readText.mockReset()
     fileMock.readExternal.mockReset()
-    fileMock.startJob.mockReset()
+    fileMock.startTask.mockReset()
     fileMock.getFileExtension.mockReset()
     fileMock.getFileExtension.mockReturnValue('txt')
     fileMock.isTextFile.mockResolvedValue(true)
@@ -554,16 +554,17 @@ describe('TranslatePage', () => {
     fileMock.write.mockReset()
     fileMock.write.mockResolvedValue(undefined)
     fileMock.get.mockReset()
-    fileMock.startJob.mockResolvedValue({
+    fileMock.startTask.mockResolvedValue({
       id: 'job-ocr-1',
-      type: 'file-processing.background',
-      status: 'pending'
+      feature: 'image_to_text',
+      processorId: 'system',
+      status: 'queued'
     })
     ipcRequestMock.mockReset()
     ipcEventHandlers.clear()
     binaryMock.snapshots = { 'babeldoc-stream': babeldocInstalledSnapshot }
     ipcRequestMock.mockImplementation((channel: string, payload?: unknown) => {
-      if (channel === 'file_processing.start_job') return fileMock.startJob(payload)
+      if (channel === 'file_processing.start_task') return fileMock.startTask(payload)
       if (channel === 'binary.get_tool_snapshots') return Promise.resolve(binaryMock.snapshots)
       if (channel === 'binary.install_tool') return Promise.resolve(undefined)
       if (channel === 'translate.clipboard.read') return Promise.resolve({ html: '', text: 'hello' })
@@ -572,8 +573,8 @@ describe('TranslatePage', () => {
     fileMock.readExternal.mockResolvedValue('document content')
     uuidMock.mockReset()
     uuidMock.mockReturnValue('abort-key')
-    useJobMock.mockReset()
-    useJobMock.mockReturnValue({ data: undefined, isTerminal: false })
+    useFileProcessingTaskMock.mockReset()
+    useFileProcessingTaskMock.mockReturnValue({ task: null, isSettled: false, isLoading: true })
     dropMock.getFilesFromDropEvent.mockReset()
     dropMock.getFilesFromDropEvent.mockResolvedValue(null)
     dropMock.getTextFromDropEvent.mockReset()
@@ -747,7 +748,7 @@ describe('TranslatePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
 
     await waitFor(() =>
-      expect(fileMock.startJob).toHaveBeenCalledWith({
+      expect(fileMock.startTask).toHaveBeenCalledWith({
         feature: 'image_to_text',
         file: { kind: 'path', path: '/tmp/image.png' }
       })
@@ -760,15 +761,15 @@ describe('TranslatePage', () => {
     expect(fileMock.readText).not.toHaveBeenCalled()
     unmount()
 
-    useJobMock.mockReturnValue({
-      data: {
+    useFileProcessingTaskMock.mockReturnValue({
+      task: {
         id: 'job-ocr-1',
         type: 'file-processing.background',
         status: 'completed',
-        output: { artifact: { kind: 'text', format: 'plain', text: 'recognized image text' } },
+        artifact: { kind: 'text', format: 'plain', text: 'recognized image text' },
         error: null
       },
-      isTerminal: true
+      isSettled: true
     })
     const remounted = render(<TranslatePage />)
 
@@ -788,18 +789,18 @@ describe('TranslatePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
 
-    await waitFor(() => expect(fileMock.startJob).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fileMock.startTask).toHaveBeenCalledTimes(1))
     expect(toast.loading).not.toHaveBeenCalled()
 
-    useJobMock.mockReturnValue({
-      data: {
+    useFileProcessingTaskMock.mockReturnValue({
+      task: {
         id: 'job-ocr-1',
         type: 'file-processing.background',
         status: 'completed',
-        output: { artifact: { kind: 'file', format: 'markdown', path: '/tmp/ocr.md' } },
+        artifact: { kind: 'file', format: 'markdown', path: '/tmp/ocr.md' },
         error: null
       },
-      isTerminal: true
+      isSettled: true
     })
     rerender(<TranslatePage />)
 
@@ -820,7 +821,7 @@ describe('TranslatePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
 
-    await waitFor(() => expect(fileMock.startJob).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fileMock.startTask).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).toBeDisabled())
     expect(screen.getByTestId('translate-input-ocr-processing')).toHaveTextContent('ocr.processing')
 
@@ -829,15 +830,15 @@ describe('TranslatePage', () => {
     await waitFor(() => expect(screen.queryByTestId('translate-input-ocr-processing')).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).not.toBeDisabled())
 
-    useJobMock.mockReturnValue({
-      data: {
+    useFileProcessingTaskMock.mockReturnValue({
+      task: {
         id: 'job-ocr-1',
         type: 'file-processing.background',
         status: 'completed',
-        output: { artifact: { kind: 'text', format: 'plain', text: 'late recognized text' } },
+        artifact: { kind: 'text', format: 'plain', text: 'late recognized text' },
         error: null
       },
-      isTerminal: true
+      isSettled: true
     })
     rerender(<TranslatePage />)
 
@@ -863,7 +864,7 @@ describe('TranslatePage', () => {
       expect.objectContaining({ file: { name: 'input.pdf', path: '/tmp/input.pdf' } })
     )
     expect(fileMock.readExternal).not.toHaveBeenCalled()
-    expect(fileMock.startJob).not.toHaveBeenCalled()
+    expect(fileMock.startTask).not.toHaveBeenCalled()
 
     const translateButton = screen.getByRole('button', { name: 'translate.button.translate' })
     await waitFor(() => expect(translateButton).toBeEnabled())
@@ -1246,10 +1247,10 @@ describe('TranslatePage', () => {
     expect(filter({ capabilities: [], providerId: 'corp:west' })).toBe(false)
   })
 
-  it('shows an unavailable error when startJob rejects before an OCR job exists', async () => {
+  it('shows an unavailable error when startTask rejects before an OCR job exists', async () => {
     const ocrError = new Error('Default file processor for image_to_text is not configured')
     fileMock.onSelectFile.mockResolvedValue([{ path: '/tmp/image.png', size: 10, type: 'image' }])
-    fileMock.startJob.mockRejectedValueOnce(ocrError)
+    fileMock.startTask.mockRejectedValueOnce(ocrError)
     translateCoreMock.formatErrorMessageWithPrefix.mockImplementationOnce((_error: unknown, prefix: string) => {
       return `${prefix}: Default file processor for image_to_text is not configured`
     })
@@ -1278,15 +1279,15 @@ describe('TranslatePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
 
     await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).toBeDisabled())
-    useJobMock.mockReturnValue({
-      data: {
+    useFileProcessingTaskMock.mockReturnValue({
+      task: {
         id: 'job-ocr-1',
         type: 'file-processing.background',
         status: 'failed',
         output: null,
-        error: { message: 'OCR failed' }
+        error: 'OCR failed'
       },
-      isTerminal: true
+      isSettled: true
     })
     rerender(<TranslatePage />)
 
@@ -1301,31 +1302,35 @@ describe('TranslatePage', () => {
     await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).not.toBeDisabled())
   })
 
-  it('surfaces an error and unlocks the page when the OCR job becomes unobservable', async () => {
-    fileMock.onSelectFile.mockResolvedValue([{ path: '/tmp/image.png', size: 10, type: 'image' }])
+  it.each([new Error('job not found'), undefined])(
+    'unlocks the page when OCR becomes unobservable: %s',
+    async (error) => {
+      fileMock.onSelectFile.mockResolvedValue([{ path: '/tmp/image.png', size: 10, type: 'image' }])
 
-    const { rerender } = render(<TranslatePage />)
+      const { rerender } = render(<TranslatePage />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
+      fireEvent.click(screen.getByRole('button', { name: 'translate.files.upload' }))
 
-    await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).toBeDisabled())
-    useJobMock.mockReturnValue({
-      data: null,
-      isTerminal: false,
-      error: new Error('job not found')
-    })
-    rerender(<TranslatePage />)
+      await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).toBeDisabled())
+      useFileProcessingTaskMock.mockReturnValue({
+        task: null,
+        isSettled: false,
+        isLoading: false,
+        error
+      })
+      rerender(<TranslatePage />)
 
-    expect(translateCoreMock.formatErrorMessageWithPrefix).toHaveBeenCalledWith(
-      expect.any(Error),
-      'translate.files.error.ocr'
-    )
-    const formattedError = translateCoreMock.formatErrorMessageWithPrefix.mock.calls.at(-1)?.[0] as Error | undefined
-    expect(formattedError?.message).toBe('job not found')
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('translate.files.error.ocr'))
-    await waitFor(() => expect(screen.queryByTestId('translate-input-ocr-processing')).not.toBeInTheDocument())
-    await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).not.toBeDisabled())
-  })
+      expect(translateCoreMock.formatErrorMessageWithPrefix).toHaveBeenCalledWith(
+        expect.any(Error),
+        'translate.files.error.ocr'
+      )
+      const formattedError = translateCoreMock.formatErrorMessageWithPrefix.mock.calls.at(-1)?.[0] as Error | undefined
+      expect(formattedError?.message).toBe(error?.message ?? 'Image OCR task became unobservable')
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('translate.files.error.ocr'))
+      await waitFor(() => expect(screen.queryByTestId('translate-input-ocr-processing')).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.getByLabelText('translate.input.placeholder')).not.toBeDisabled())
+    }
+  )
 
   it('starts an image_to_text job for an image dropped onto the input pane', async () => {
     dropMock.getFilesFromDropEvent.mockResolvedValue([{ path: '/tmp/x.png', size: 10, type: 'image' }])
@@ -1335,7 +1340,7 @@ describe('TranslatePage', () => {
     fireEvent.drop(screen.getByTestId('translate-input-pane'))
 
     await waitFor(() =>
-      expect(fileMock.startJob).toHaveBeenCalledWith({
+      expect(fileMock.startTask).toHaveBeenCalledWith({
         feature: 'image_to_text',
         file: { kind: 'path', path: '/tmp/x.png' }
       })
@@ -1362,7 +1367,7 @@ describe('TranslatePage', () => {
     })
 
     await waitFor(() =>
-      expect(fileMock.startJob).toHaveBeenCalledWith({
+      expect(fileMock.startTask).toHaveBeenCalledWith({
         feature: 'image_to_text',
         file: { kind: 'path', path: '/tmp/pasted.png' }
       })
@@ -2653,6 +2658,12 @@ describe('TranslatePage', () => {
 
     fireMiddleAuxClick(settingsButton)
     await waitFor(() => expect(screen.queryByTestId('translate-trace-pane')).toBeNull())
+
+    act(() => {
+      const closedRunId = translationWorkspaceService.begin('text')
+      translationWorkspaceService.update(closedRunId, { traceId: '11111111111111111111111111111111' })
+    })
+    expect(screen.queryByTestId('translate-trace-pane')).toBeNull()
 
     fireEvent.click(settingsButton)
     expect(screen.getByTestId('translate-settings-open')).toBeInTheDocument()

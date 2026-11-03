@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 
 import {
   Button,
-  CodeEditor,
   Flex,
   InfoTooltip,
   InputNumber,
@@ -23,6 +22,7 @@ import { useMultiplePreferences, usePreference } from '@data/hooks/usePreference
 import { loggerService } from '@logger'
 import ChatPreferenceSections from '@renderer/components/chat/settings/ChatPreferenceSections'
 import ResetIcon from '@renderer/components/icons/ResetIcon'
+import { LazyCodeEditor } from '@renderer/components/LazyCodeEditor'
 import {
   SettingDescription,
   SettingDivider,
@@ -33,7 +33,6 @@ import {
   SettingTitle
 } from '@renderer/components/SettingsPrimitives'
 import { useLanguages } from '@renderer/hooks/translate'
-import { useCmTheme } from '@renderer/hooks/useCodeStyle'
 import { useTheme } from '@renderer/hooks/useTheme'
 import { useTimer } from '@renderer/hooks/useTimer'
 import useUserTheme from '@renderer/hooks/useUserTheme'
@@ -110,7 +109,7 @@ export async function confirmMenuPresentationModeChange({
   setTimeoutTimer(
     'handleMenuPresentationModeChange',
     () => {
-      void window.api.application.relaunch()
+      void ipcApi.request('app.relaunch')
     },
     500
   )
@@ -122,7 +121,6 @@ const AppearanceSettings: FC = () => {
   const { setTimeoutTimer } = useTimer()
   const { userTheme, setUserTheme } = useUserTheme()
   const { languages, getLabel: getLanguageLabel } = useLanguages()
-  const activeCmTheme = useCmTheme()
 
   const [language, setLanguage] = usePreference('app.language')
   const [nativeLanguage, setNativeLanguage] = usePreference('feature.translate.native_language')
@@ -252,7 +250,7 @@ const AppearanceSettings: FC = () => {
     setTimeoutTimer(
       'handleUseSystemTitleBarChange',
       () => {
-        void window.api.application.relaunch()
+        void ipcApi.request('app.relaunch')
       },
       500
     )
@@ -563,8 +561,7 @@ const AppearanceSettings: FC = () => {
         <div
           id="setting-appearance-custom-css"
           className="mt-4 scroll-mt-6 overflow-hidden rounded-lg border border-border-subtle">
-          <CodeEditor
-            theme={activeCmTheme}
+          <LazyCodeEditor
             fontSize={fontSize - 1}
             value={customCss}
             language="css"

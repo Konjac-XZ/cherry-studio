@@ -150,13 +150,16 @@ function useMainRouteEventBridge(handleRoute: (path: string) => void) {
  *   re-attached (openTabInMainWindow rebuilt the window around it); same
  *   request-id dedupe, delivered to `attachTab`.
  *
- * Settings paths land in the singleton settings tab; everything else goes
- * through `openTab`'s exact-URL dedupe.
+ * Settings, Translate and Notes requests reuse their existing page tab.
  */
 export function useMainWindowNavigation() {
   const openSettingsRoute = useOpenSettingsRoute()
   const openTranslateRoute = useOpenTranslateRoute()
-  const { attachTab, openTab } = useTabs()
+  const { attachTab, openTab, tabs, updateTab, setActiveTab } = useTabs()
+  const pendingNotesTabIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    pendingNotesTabIdRef.current = null
+  }, [tabs])
   const initData = useWindowInitData<MainWindowInitData>()
   const handledNavigationRequestIdRef = useRef<number | null>(null)
 
@@ -167,11 +170,20 @@ export function useMainWindowNavigation() {
         openSettingsRoute(to)
       } else if (openTranslateRoute(to)) {
         return
+      } else if (to.split('?')[0] === '/app/notes') {
+        const notesTab = tabs.find((tab) => tab.type === 'route' && tab.url.split('?')[0] === '/app/notes')
+        const notesTabId = notesTab?.id ?? pendingNotesTabIdRef.current
+        if (notesTabId) {
+          updateTab(notesTabId, { url: to })
+          setActiveTab(notesTabId)
+        } else {
+          pendingNotesTabIdRef.current = openTab(to)
+        }
       } else {
         openTab(to)
       }
     },
-    [openSettingsRoute, openTab, openTranslateRoute]
+    [openSettingsRoute, openTab, openTranslateRoute, tabs, updateTab, setActiveTab]
   )
 
   useEffect(() => {

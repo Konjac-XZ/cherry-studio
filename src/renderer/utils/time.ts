@@ -19,6 +19,17 @@ export function createDateFormatter(language: string | undefined, options: Intl.
   }
 }
 
+export function formatTimeZoneName(
+  value: Date,
+  options: Pick<Intl.DateTimeFormatOptions, 'timeZone' | 'timeZoneName'>,
+  language?: string
+): string {
+  return (
+    new Intl.DateTimeFormat(language, options).formatToParts(value).find((part) => part.type === 'timeZoneName')
+      ?.value ?? ''
+  )
+}
+
 export const formatRelativeDay = (offset: number, language: string) =>
   normalizeChineseSpacing(new Intl.RelativeTimeFormat(language, { numeric: 'auto' }).format(offset, 'day'), language)
 

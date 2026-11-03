@@ -1,6 +1,6 @@
 import { ArrowRight, Languages, MessageSquareMore, Palette, Rocket, RotateCcw, Settings2 } from 'lucide-react'
 import type { FC, ReactNode, Ref } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button, InfoTooltip, PageSidePanel, Tooltip } from '@cherrystudio/ui'
@@ -17,7 +17,6 @@ import {
   SettingsContentColumn,
   SettingTitle
 } from '@renderer/components/SettingsPrimitives'
-import { TranslateSettingsPanelContent } from '@renderer/components/translate/TranslateSettings'
 import { useDefaultModel } from '@renderer/hooks/useModel'
 import { useProviders } from '@renderer/hooks/useProvider'
 import { useTheme } from '@renderer/hooks/useTheme'
@@ -29,7 +28,14 @@ import { TRANSLATE_PROMPT } from '@shared/ai/prompts'
 import type { Model } from '@shared/data/types/model'
 import { isGenerateImageModel, isNonChatModel } from '@shared/utils/model'
 
-import { TopicNamingSettings } from './TopicNamingSettings'
+const TopicNamingSettings = lazy(() =>
+  import('./TopicNamingSettings').then((module) => ({ default: module.TopicNamingSettings }))
+)
+const TranslateSettingsPanelContent = lazy(() =>
+  import('@renderer/components/translate/TranslateSettings').then((module) => ({
+    default: module.TranslateSettingsPanelContent
+  }))
+)
 
 const logger = loggerService.withContext('ModelSettings')
 
@@ -353,7 +359,9 @@ const ModelSettings: FC<ModelSettingsProps> = ({
             header={<h2 className={drawerTitleClassName}>{t('settings.models.quick_model.setting_title')}</h2>}
             contentClassName={MODEL_SETTINGS_DRAWER_WIDTH_CLASS}
             bodyClassName={SETTINGS_DRAWER_BODY_CLASS}>
-            <TopicNamingSettings />
+            <Suspense fallback={null}>
+              <TopicNamingSettings />
+            </Suspense>
           </PageSidePanel>
           <PageSidePanel
             open={activePanel === 'translate'}
@@ -362,7 +370,9 @@ const ModelSettings: FC<ModelSettingsProps> = ({
             header={<h2 className={drawerTitleClassName}>{t('settings.translate.title')}</h2>}
             contentClassName={TRANSLATE_DRAWER_WIDTH_CLASS}
             bodyClassName={SETTINGS_DRAWER_BODY_CLASS}>
-            <TranslateSettingsPanelContent />
+            <Suspense fallback={null}>
+              <TranslateSettingsPanelContent />
+            </Suspense>
           </PageSidePanel>
         </>
       )}

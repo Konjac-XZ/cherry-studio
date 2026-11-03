@@ -29,7 +29,10 @@ function TranslateTraceRightPanel({ active, scope }: RightPanelComponentProps<Tr
 
   return (
     <Suspense fallback={null}>
-      <TracePane payload={{ topicId: scope.traceTopicId, traceId: scope.traceId }} />
+      <TracePane
+        key={`${scope.traceTopicId}:${scope.traceId}`}
+        payload={{ topicId: scope.traceTopicId, traceId: scope.traceId }}
+      />
     </Suspense>
   )
 }
@@ -38,9 +41,10 @@ const TRANSLATE_TRACE_CAPABILITY = {
   component: TranslateTraceRightPanel,
   resolve: (scope: TranslateRightPanelScope) => ({
     id: TRANSLATE_TRACE_PANE_ID,
-    instanceKey: `trace:${scope.traceTopicId ?? 'unavailable'}:${scope.traceId ?? ''}`,
+    instanceKey: 'translate-trace',
     title: scope.traceTitle,
-    readiness: scope.developerMode && scope.traceTopicId && scope.traceId ? 'ready' : 'unavailable'
+    // A new run temporarily has no trace; retain the user's choice to follow the workspace.
+    readiness: !scope.developerMode ? 'unavailable' : scope.traceTopicId && scope.traceId ? 'ready' : 'pending'
   })
 } satisfies RightPanelCapability<TranslateRightPanelScope>
 

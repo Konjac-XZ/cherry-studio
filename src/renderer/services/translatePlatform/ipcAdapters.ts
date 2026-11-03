@@ -65,7 +65,7 @@ export const ipcFileContentGateway: FileContentGateway = {
   readText: (filePath) => window.api.fs.readText(filePath),
   readDocument: (filePath) => window.api.file.readExternal(filePath, true),
   async startImageOcr(filePath) {
-    const snapshot = await ipcApi.request('file_processing.start_job', {
+    const snapshot = await ipcApi.request('file_processing.start_task', {
       feature: 'image_to_text',
       file: createFilePathHandle(AbsoluteFilePathSchema.parse(filePath))
     })

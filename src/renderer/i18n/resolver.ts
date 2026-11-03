@@ -2,10 +2,12 @@ import 'dayjs/locale/de'
 import 'dayjs/locale/el'
 import 'dayjs/locale/es'
 import 'dayjs/locale/fr'
+import 'dayjs/locale/it'
 import 'dayjs/locale/ja'
 import 'dayjs/locale/pt'
 import 'dayjs/locale/ro'
 import 'dayjs/locale/ru'
+import 'dayjs/locale/th'
 import 'dayjs/locale/tr'
 import 'dayjs/locale/vi'
 import 'dayjs/locale/zh-cn'
@@ -15,8 +17,8 @@ import i18n from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { initReactI18next } from 'react-i18next'
 
-import { preferenceService } from '@data/PreferenceService'
 import { loggerService } from '@logger'
+import { preferenceService } from '@renderer/data/PreferenceService'
 import type { LanguageVarious } from '@shared/data/preference/preferenceTypes'
 import { defaultLanguage } from '@shared/utils/languages'
 
@@ -28,8 +30,8 @@ type LocaleModule = { default: LocaleCatalog }
 
 const loadComposedLocale = async (
   upstream: Promise<LocaleModule>,
-  customLocale: Promise<LocaleModule> | undefined,
-  overrides: Promise<LocaleModule> | undefined
+  customLocale?: Promise<LocaleModule>,
+  overrides?: Promise<LocaleModule>
 ): Promise<LocaleCatalog> => {
   const [upstreamModule, customEnglishModule, customLocaleModule, overrideModule] = await Promise.all([
     upstream,
@@ -88,6 +90,10 @@ const localeLoaders = {
       import('./custom-locales/fr-fr.json'),
       import('./custom-locales/overrides/fr-fr.json')
     ),
+  'it-IT': () =>
+    loadComposedLocale(import('./locales/it-it.json'), undefined, import('./custom-locales/overrides/it-it.json')),
+  'th-TH': () =>
+    loadComposedLocale(import('./locales/th-th.json'), undefined, import('./custom-locales/overrides/th-th.json')),
   'ja-JP': () =>
     loadComposedLocale(
       import('./locales/ja-jp.json'),
@@ -141,8 +147,10 @@ const dayjsLocaleMap: Record<string, string> = {
   'el-GR': 'el',
   'es-ES': 'es',
   'fr-FR': 'fr',
+  'it-IT': 'it',
   'pt-PT': 'pt',
   'ro-RO': 'ro',
+  'th-TH': 'th',
   'vi-VN': 'vi',
   'tr-TR': 'tr'
 }

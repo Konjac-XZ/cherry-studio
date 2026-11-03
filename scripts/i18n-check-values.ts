@@ -12,7 +12,7 @@ type Glossary = { doNotTranslate: string[] }
 
 const ROOT = path.resolve(__dirname, '..')
 const BASE_LOCALE = process.env.TRANSLATION_BASE_LOCALE ?? 'en-us'
-const CATALOG_DIRECTORIES = ['src/main/i18n/locales']
+const CATALOG_DIRECTORIES = ['src/main/i18n/locales', 'packages/file-preview/src/locales']
 const RENDERER_CATALOG_DIRECTORY = 'src/renderer/i18n/locales'
 const RENDERER_CUSTOM_DIRECTORY = 'src/renderer/i18n/custom-locales'
 const RENDERER_OVERRIDE_DIRECTORY = 'src/renderer/i18n/custom-locales/overrides'
@@ -23,7 +23,9 @@ const BLOCK_TAG_PATTERN =
 const INLINE_TAG_PATTERN = /<\/?(?:[A-Za-z][\w-]*|\d+)(?:\s[^<>]*?)?\s*\/?>/g
 
 const interpolations = (text: string) => (text.match(/{{[^}]*}}/g) ?? []).sort()
-const tagPlaceholders = (text: string) => (text.match(/<\/?[\w-]+\s*\/?>/g) ?? []).sort()
+// The name stays [\w-]+ so numeric Trans tags like <0> are still compared; [^>]* keeps
+// attribute-bearing tags like <a href="..."> in the comparison too.
+const tagPlaceholders = (text: string) => (text.match(/<\/?[\w-]+(?:\s[^>]*)?\/?>/g) ?? []).sort()
 const nestedKeys = (text: string) => (text.match(/\$t\([^)]*\)/g) ?? []).sort()
 
 const visibleTextProjection = (text: string) =>

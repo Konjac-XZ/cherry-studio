@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { resolveMigrationsPath } from '@test-helpers/db/internal/migrationsPath'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { applyMigrations } from '@data/db/applyMigrations'
+import { readAppliedChain } from '@data/db/restore/appliedChain'
 import { LegacyFileCleanupPolicySeeder } from '@data/db/seeding/seeders/legacyFileCleanupPolicySeeder'
 import type { DbType } from '@data/db/types'
 
@@ -184,7 +186,7 @@ describe('applyMigrations over a populated database', () => {
 
   it('repairs databases that used the fork 0021 before upstream assigned that number', () => {
     applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0021_majestic_molly_hayes'))
-    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0027_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
     sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0021', 1788397124856)
 
     applyMigrations(db, resolveMigrationsPath())
@@ -207,7 +209,7 @@ describe('applyMigrations over a populated database', () => {
   it('preserves a populated fork glossary across the upstream remote-access upgrade', () => {
     sqlite.pragma('foreign_keys = ON')
     applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0025_remote-access'))
-    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0027_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
     sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0025', 1789804777917)
     sqlite
       .prepare(
@@ -253,6 +255,91 @@ describe('applyMigrations over a populated database', () => {
     expect(sqlite.prepare('SELECT `group` FROM user_model WHERE id = ?').get('existing::model')).toEqual({
       group: 'existing'
     })
+    expect(sqlite.pragma('foreign_key_check')).toEqual([])
+    expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok')
+  })
+
+  // A released fork receipt must not make Drizzle skip the earlier knowledge-order migration.
+  it.each([false, true])('upgrades a populated fork 0027 chain (failed first attempt: %s)', (failFirst) => {
+    sqlite.pragma('foreign_keys = ON')
+    const beforeKnowledgeOrder = baselineMigrationsFolder(join(tempDir, 'baseline'), '0027_knowledge_base_order')
+    applyMigrations(db, beforeKnowledgeOrder)
+    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
+    sqlite
+      .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+      .run('9a3c610530fd20c74883ae2703ec1970e49f223c00fb7daad2e6fff4ef4a0656', 1791617038481)
+    sqlite
+      .prepare(`INSERT INTO knowledge_base
+      (id, name, status, chunk_size, chunk_overlap, threshold, created_at, updated_at)
+      VALUES ('base', 'User knowledge', 'completed', 1024, 200, 0.5, 1000, 2000)`)
+      .run()
+    sqlite
+      .prepare(`INSERT INTO knowledge_item
+      (id, base_id, type, data, status, created_at, updated_at)
+      VALUES ('item', 'base', 'note', '{"source":"note","content":"kept"}', 'completed', 1000, 2000)`)
+      .run()
+    sqlite
+      .prepare(`INSERT INTO translate_language (lang_code, value, emoji, created_at, updated_at)
+      VALUES ('zh-CN', 'Chinese', 'flag', 1000, 2000)`)
+      .run()
+    sqlite
+      .prepare(`INSERT INTO translate_glossary
+      (id, source_phrase, target_phrase, target_language, enabled, created_at, updated_at)
+      VALUES ('term', 'source', 'target', 'zh-CN', 1, 1000, 2000)`)
+      .run()
+    sqlite
+      .prepare(`INSERT INTO translate_history
+      (id, source_text, target_text, model_id, cache_key, created_at, updated_at)
+      VALUES ('history', 'source', 'target', 'provider::model', 'cache', 1000, 2000)`)
+      .run()
+    const beforeChain = readAppliedChain(sqlite)
+    const glossary = sqlite.prepare('SELECT * FROM translate_glossary').all()
+    const history = sqlite.prepare('SELECT * FROM translate_history').all()
+    const items = sqlite.prepare('SELECT * FROM knowledge_item').all()
+
+    if (failFirst) {
+      const brokenFolder = join(tempDir, 'broken')
+      mkdirSync(join(brokenFolder, 'meta'), { recursive: true })
+      copyFileSync(join(resolveMigrationsPath(), 'meta/_journal.json'), join(brokenFolder, 'meta/_journal.json'))
+      const migrations = JSON.parse(readFileSync(join(resolveMigrationsPath(), 'meta/_journal.json'), 'utf8')) as {
+        entries: Array<{ tag: string }>
+      }
+      for (const entry of migrations.entries) {
+        const sql = readFileSync(join(resolveMigrationsPath(), entry.tag + '.sql'), 'utf8')
+        writeFileSync(
+          join(brokenFolder, entry.tag + '.sql'),
+          entry.tag === '0027_knowledge_base_order' ? sql + '\n--> statement-breakpoint\nINVALID SQL' : sql
+        )
+      }
+      expect(() => applyMigrations(db, brokenFolder)).toThrow()
+      expect(readAppliedChain(sqlite)).toEqual(beforeChain)
+      expect(
+        (sqlite.pragma('table_info(knowledge_base)') as Array<{ name: string }>).some(
+          (column) => column.name === 'order_key'
+        )
+      ).toBe(false)
+      expect(sqlite.prepare('SELECT * FROM knowledge_item').all()).toEqual(items)
+      expect(sqlite.pragma('foreign_keys', { simple: true })).toBe(1)
+    }
+
+    applyMigrations(db, resolveMigrationsPath())
+    sqlite.close()
+    sqlite = new Database(join(tempDir, 'test.db'))
+    sqlite.pragma('foreign_keys = ON')
+    db = drizzle({ client: sqlite, casing: 'snake_case' })
+    applyMigrations(db, resolveMigrationsPath())
+    expect(sqlite.prepare('SELECT name, order_key, created_at, updated_at FROM knowledge_base').all()).toEqual([
+      { name: 'User knowledge', order_key: 'a0', created_at: 1000, updated_at: 2000 }
+    ])
+    expect(sqlite.prepare('SELECT * FROM knowledge_item').all()).toEqual(items)
+    expect(sqlite.prepare('SELECT * FROM translate_glossary').all()).toEqual(glossary)
+    expect(sqlite.prepare('SELECT * FROM translate_history').all()).toEqual(history)
+    expect(readAppliedChain(sqlite)).toEqual(
+      readMigrationFiles({ migrationsFolder: resolveMigrationsPath() }).map((migration) => ({
+        folderMillis: migration.folderMillis,
+        hash: migration.hash
+      }))
+    )
     expect(sqlite.pragma('foreign_key_check')).toEqual([])
     expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok')
   })

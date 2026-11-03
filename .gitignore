@@ -104,3 +104,5 @@ YOUR_MEMORY_FILE_PATH
 .omo/
 .serena
 .tmp
+
+/native/external-app/build/

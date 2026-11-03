@@ -2,7 +2,6 @@
   "library.config.agent.field.runtime.option.claude_code": "Avansat: Claude Agent",
   "library.config.agent.field.runtime.option.pi": "Rapid: Pi",
   "library.config.agent.field.runtime.option_description.claude_code": "Mai capabil — modul de plan și modele pe niveluri",
-  "library.config.agent.field.runtime.option_description.dsh": "Suport larg pentru furnizori, cu execuție orientată pe obiective",
   "library.config.agent.field.runtime.option_description.pi": "Răspunsuri mai rapide, overhead redus",
   "settings.about.diagnostics.limit": "Pentru ca arhiva ZIP să rămână ușor de gestionat, jurnalele și înregistrările detaliate sunt limitate la {{size}}. Informațiile mai recente sunt păstrate cu prioritate.",
   "settings.about.diagnostics.privacy.description": "Aceste înregistrări pot conține informații introduse de tine, locații de fișiere, conținutul solicitărilor și răspunsurilor și informații despre conexiunile la servicii. Cherry Studio nu le anonimizează și nu le încarcă automat. Partajează arhiva ZIP numai cu echipa de asistență și nu o publica niciodată pe GitHub sau pe alte site-uri publice.",

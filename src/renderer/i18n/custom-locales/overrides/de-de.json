@@ -2,7 +2,6 @@
   "library.config.agent.field.runtime.option.claude_code": "Erweitert: Claude Agent",
   "library.config.agent.field.runtime.option.pi": "Schnell: Pi",
   "library.config.agent.field.runtime.option_description.claude_code": "Leistungsstärker — Planmodus und Modelle je Stufe",
-  "library.config.agent.field.runtime.option_description.dsh": "Breite Anbieterunterstützung mit zielorientierter Ausführung",
   "library.config.agent.field.runtime.option_description.pi": "Schnellere Antworten, geringerer Overhead",
   "settings.about.diagnostics.limit": "Damit die ZIP-Datei handlich bleibt, sind Protokolle und detaillierte Aufzeichnungen auf {{size}} begrenzt. Neuere Informationen werden bevorzugt berücksichtigt.",
   "settings.about.diagnostics.privacy.description": "Diese Aufzeichnungen können Ihre Eingaben, Dateispeicherorte, Anfrage- und Antwortinhalte sowie Informationen zu Dienstverbindungen enthalten. Cherry Studio schwärzt diese Daten nicht und lädt sie nicht automatisch hoch. Geben Sie die ZIP-Datei nur an den Support weiter und veröffentlichen Sie sie niemals auf GitHub oder anderen öffentlichen Websites.",

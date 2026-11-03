@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
 
 import type { DbType } from './types'
 
@@ -8,7 +9,14 @@ import type { DbType } from './types'
  * Keep this compatibility policy outside the shared migration runner so the
  * downstream migration history has one explicit ownership boundary.
  */
-export function prepareForkMigrationCompatibility(db: DbType): void {
+const RETIRED_FORK_0027 = {
+  when: 1791617038481,
+  hash: '9a3c610530fd20c74883ae2703ec1970e49f223c00fb7daad2e6fff4ef4a0656'
+}
+const UPSTREAM_KNOWLEDGE_ORDER_WHEN = 1791545804060
+
+export function prepareForkMigrationCompatibility(db: DbType, migrationsFolder: string): void {
+  reconcileFork0027(db, migrationsFolder)
   // The retired fork journal skipped upstream's paired-device creation.
   // Restore its baseline before the remote-access migration transforms it.
   if (hasTable(db, '__drizzle_migrations') && hasForkMigration0021(db) && !hasTable(db, 'api_gateway_paired_device')) {
@@ -91,4 +99,38 @@ function hasRetiredPersonalMigrationCollision(db: DbType): boolean {
 function hasForkMigration0021(db: DbType): boolean {
   const rows = db.all(sql.raw('SELECT 1 FROM `__drizzle_migrations` WHERE `created_at` = 1788397124856 LIMIT 1'))
   return rows.length > 0
+}
+
+function reconcileFork0027(db: DbType, migrationsFolder: string): void {
+  if (!hasTable(db, '__drizzle_migrations')) return
+  const legacy = db.all(
+    sql`SELECT hash FROM __drizzle_migrations WHERE created_at = ${RETIRED_FORK_0027.when}`
+  ) as Array<{ hash: string }>
+  if (legacy.length === 0) return
+  if (legacy.some((row) => row.hash !== RETIRED_FORK_0027.hash)) {
+    throw new Error('Unrecognized fork 0027 migration hash')
+  }
+  const upstream = readMigrationFiles({ migrationsFolder }).find(
+    (migration) => migration.folderMillis === UPSTREAM_KNOWLEDGE_ORDER_WHEN
+  )
+  if (!upstream) return
+
+  // Retire the colliding fork receipt only after its skipped upstream schema is applied.
+  // Keep the schema and journal repair atomic so failed upgrades can retry safely.
+  db.transaction((tx) => {
+    const applied = tx.all(
+      sql`SELECT hash FROM __drizzle_migrations WHERE created_at = ${upstream.folderMillis}`
+    ) as Array<{ hash: string }>
+    if (applied.length === 0) {
+      for (const statement of upstream.sql) tx.run(sql.raw(statement))
+      tx.run(
+        sql`INSERT INTO __drizzle_migrations (hash, created_at) VALUES (${upstream.hash}, ${upstream.folderMillis})`
+      )
+    } else if (applied.some((row) => row.hash !== upstream.hash)) {
+      throw new Error('Unrecognized knowledge order migration hash')
+    }
+    tx.run(
+      sql`DELETE FROM __drizzle_migrations WHERE created_at = ${RETIRED_FORK_0027.when} AND hash = ${RETIRED_FORK_0027.hash}`
+    )
+  })
 }

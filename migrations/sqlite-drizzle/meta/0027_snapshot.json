@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f5cedc2b-3e47-47f1-a47a-89a8b562c822",
+  "id": "d7821b2f-98c4-4781-a3fb-0afaea036bdb",
   "prevId": "ba5e70d9-757c-413b-85b9-073af609895f",
   "tables": {
     "agent": {
@@ -3695,6 +3695,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "order_key": {
+          "name": "order_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "group_id": {
           "name": "group_id",
           "type": "text",
@@ -3803,7 +3810,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "knowledge_base_group_id_order_key_idx": {
+          "name": "knowledge_base_group_id_order_key_idx",
+          "columns": [
+            "group_id",
+            "order_key"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "knowledge_base_group_id_group_id_fk": {
           "name": "knowledge_base_group_id_group_id_fk",
@@ -5708,89 +5724,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "translate_glossary": {
-      "name": "translate_glossary",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "source_phrase": {
-          "name": "source_phrase",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_phrase": {
-          "name": "target_phrase",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_language": {
-          "name": "target_language",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "translate_glossary_target_language_idx": {
-          "name": "translate_glossary_target_language_idx",
-          "columns": [
-            "target_language",
-            "created_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "translate_glossary_target_language_translate_language_lang_code_fk": {
-          "name": "translate_glossary_target_language_translate_language_lang_code_fk",
-          "tableFrom": "translate_glossary",
-          "tableTo": "translate_language",
-          "columnsFrom": [
-            "target_language"
-          ],
-          "columnsTo": [
-            "lang_code"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "translate_history": {
       "name": "translate_history",
       "columns": {
@@ -5837,20 +5770,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "model_id": {
-          "name": "model_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "cache_key": {
-          "name": "cache_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "star": {
           "name": "star",
           "type": "integer",
@@ -5887,20 +5806,6 @@
           "columns": [
             "star",
             "created_at"
-          ],
-          "isUnique": false
-        },
-        "translate_history_cache_key_idx": {
-          "name": "translate_history_cache_key_idx",
-          "columns": [
-            "cache_key"
-          ],
-          "isUnique": false
-        },
-        "translate_history_model_id_idx": {
-          "name": "translate_history_model_id_idx",
-          "columns": [
-            "model_id"
           ],
           "isUnique": false
         }

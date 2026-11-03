@@ -32,7 +32,7 @@ export function applyMigrations(db: DbType, migrationsFolder: string): void {
   const enforced = isForeignKeysEnforced(db)
   db.run(sql.raw('PRAGMA foreign_keys = OFF'))
   try {
-    prepareForkMigrationCompatibility(db)
+    prepareForkMigrationCompatibility(db, migrationsFolder)
     migrate(db, { migrationsFolder })
   } finally {
     db.run(sql.raw(`PRAGMA foreign_keys = ${enforced ? 'ON' : 'OFF'}`))

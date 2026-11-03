@@ -2,7 +2,6 @@
   "library.config.agent.field.runtime.option.claude_code": "Nâng cao: Claude Agent",
   "library.config.agent.field.runtime.option.pi": "Nhanh: Pi",
   "library.config.agent.field.runtime.option_description.claude_code": "Hiệu năng cao hơn — hỗ trợ chế độ lập kế hoạch và mô hình phân tầng",
-  "library.config.agent.field.runtime.option_description.dsh": "Tương thích nhiều nhà cung cấp với thực thi theo mục tiêu",
   "library.config.agent.field.runtime.option_description.pi": "Phản hồi nhanh hơn, chi phí vận hành thấp hơn",
   "settings.about.diagnostics.limit": "Để giữ dung lượng ZIP ở mức phù hợp, nhật ký và bản ghi chi tiết được giới hạn ở {{size}}. Thông tin mới hơn được ưu tiên giữ lại.",
   "settings.about.diagnostics.privacy.description": "Các bản ghi này có thể chứa nội dung bạn đã nhập, vị trí tệp, nội dung yêu cầu và phản hồi, cũng như thông tin kết nối dịch vụ. Cherry Studio không tự động che dữ liệu nhạy cảm hoặc tải các bản ghi lên. Chỉ chia sẻ riêng tệp ZIP với bộ phận hỗ trợ và tuyệt đối không đăng lên GitHub hay trang web công khai khác.",
