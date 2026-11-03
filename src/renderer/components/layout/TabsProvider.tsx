@@ -494,13 +494,18 @@ export function TabsProvider({
     (url: string, options: OpenTabOptions = {}) => {
       const { title, type = 'route', id, icon, metadata, isPinned, position } = options
 
-      const existingTab = projectedTabsRef.current.find((tab) => isSameTabPage(tab, { type, url }))
+      const existingPage = projectedTabsRef.current.find((tab) => isSameTabPage(tab, { type, url }))
+      const existingTab = existingPage ?? (id ? projectedTabsRef.current.find((tab) => tab.id === id) : undefined)
       if (existingTab) {
         updateTab(existingTab.id, {
           url,
-          ...(title !== undefined && { title }),
-          ...('icon' in options && { icon }),
-          ...(metadata !== undefined && { metadata: { ...existingTab.metadata, ...metadata } })
+          ...((title !== undefined || !existingPage) && { title: title ?? getDefaultRouteTitle(url) }),
+          ...(('icon' in options || !existingPage) && { icon }),
+          metadata: existingPage
+            ? metadata === undefined
+              ? existingTab.metadata
+              : { ...existingTab.metadata, ...metadata }
+            : metadata
         })
         setActiveTab(existingTab.id)
         return existingTab.id

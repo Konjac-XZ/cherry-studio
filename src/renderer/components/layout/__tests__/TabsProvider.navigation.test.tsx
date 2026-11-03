@@ -177,3 +177,40 @@ describe('legacy reattachment and batched activation', () => {
     }
   )
 })
+
+it.each([true, false])(
+  'keeps the current pin state (%s) when a legacy ID now belongs to a different page',
+  (pinned) => {
+    const current: Tab = {
+      id: 'home',
+      type: 'route',
+      url: '/app/notes',
+      title: 'Notes',
+      isPinned: pinned,
+      metadata: { oldPage: true }
+    }
+    MockUseCacheUtils.setPersistCacheValue(pinned ? 'ui.tab.pinned_tabs' : 'ui.tab.normal_tabs', [current])
+    MockUseCacheUtils.setPersistCacheValue('ui.tab.active_tab_id', 'home')
+    const { result, rerender } = renderNavigation()
+    act(() =>
+      result.current.tabs.attachTab({
+        id: 'home',
+        type: 'route',
+        url: '/app/chat?topicId=returned#message',
+        title: 'Returned',
+        isPinned: !pinned,
+        metadata: { returned: true }
+      })
+    )
+    rerender()
+    expect(result.current.tabs.tabs).toHaveLength(1)
+    expect(result.current.tabs.activeTab).toMatchObject({
+      id: 'home',
+      url: '/app/chat?topicId=returned#message',
+      title: 'Returned',
+      isPinned: pinned,
+      metadata: { returned: true }
+    })
+    expect(result.current.tabs.activeTab?.metadata).not.toHaveProperty('oldPage')
+  }
+)
