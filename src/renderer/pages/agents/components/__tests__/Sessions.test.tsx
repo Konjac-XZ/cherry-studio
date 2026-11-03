@@ -2345,31 +2345,20 @@ describe('Sessions', () => {
     expect(sessionDataMocks.updateSession).not.toHaveBeenCalled()
   })
 
-  it('opens a session message page in a new app tab from the context menu', async () => {
+  it('keeps the singleton session page free of duplicate tab and window actions', () => {
     render(<SessionsForTest />)
 
     fireEvent.contextMenu(screen.getByText('Beta session'))
     const betaMenu = screen.getByText('Beta session').closest('[data-testid="context-menu"]')
     const menuContent = betaMenu?.querySelector('[data-testid="context-menu-content"]')
-    const animationFrameCallbacks: FrameRequestCallback[] = []
-    const requestAnimationFrameSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      animationFrameCallbacks.push(callback)
-      return animationFrameCallbacks.length
-    })
 
-    fireEvent.click(within(menuContent as HTMLElement).getByRole('menuitem', { name: 'Open in new tab' }))
-
-    expect(tabsContextMocks.openTab).not.toHaveBeenCalled()
-    await vi.waitFor(() => expect(animationFrameCallbacks.length).toBeGreaterThan(0))
-    act(() => {
-      for (const callback of animationFrameCallbacks.splice(0)) {
-        callback(0)
-      }
-    })
-    expect(tabsContextMocks.openTab).toHaveBeenCalledWith('/app/agents?sessionId=session-b', {
-      title: 'Beta session'
-    })
-    requestAnimationFrameSpy.mockRestore()
+    expect(menuContent).toBeInTheDocument()
+    expect(
+      within(menuContent as HTMLElement).queryByRole('menuitem', { name: 'Open in new tab' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(menuContent as HTMLElement).queryByRole('menuitem', { name: 'Open in new window' })
+    ).not.toBeInTheDocument()
   })
 
   it('captures inactive session images offscreen without switching the active session', async () => {

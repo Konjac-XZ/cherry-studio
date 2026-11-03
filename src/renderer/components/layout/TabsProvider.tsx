@@ -177,11 +177,14 @@ function computeInitialSession(params: {
   // pinned one (no unpinned tabs were open), honor that selection — the default tab stays as a
   // dormant fallback so the user lands back on the pinned tab they left.
   if (restorableNormalTabs.length === 0) {
+    const fallbackTabs = freshSession.normalTabs.filter(
+      (tab) => !availablePinnedTabs.some((pinned) => pinned.id === tab.id || isSameTabPage(pinned, tab))
+    )
     const activeTabId = pinnedHasActive
       ? persistedActiveTabId
-      : (initialDefaultTab?.id ?? availablePinnedTabs[0]?.id ?? '')
+      : (fallbackTabs[0]?.id ?? availablePinnedTabs[0]?.id ?? '')
     return {
-      normalTabs: restoreTabs(freshSession.normalTabs, activeTabId),
+      normalTabs: restoreTabs(fallbackTabs, activeTabId),
       pinnedTabs: restoreTabs(availablePinnedTabs, activeTabId),
       activeTabId
     }
@@ -390,13 +393,14 @@ export function TabsProvider({
           (candidate) => candidate.id !== id && isSameTabPage(candidate, target)
         )
         if (existing) {
-          projectedTabsRef.current = projectedTabsRef.current.filter((candidate) => candidate.id !== tab.id)
-          if (storesPinned(tab)) {
-            setPinnedTabs((prev) => prev.filter((candidate) => candidate.id !== tab.id))
-          } else {
-            setNormalTabs((prev) => prev.filter((candidate) => candidate.id !== tab.id))
-          }
-          setActiveTab(existing.id)
+          const nextTabs = projectedTabsRef.current
+            .filter((candidate) => candidate.id !== tab.id)
+            .map((candidate) =>
+              candidate.id === existing.id
+                ? { ...candidate, ...updates, id: existing.id, type: existing.type, isPinned: existing.isPinned }
+                : candidate
+            )
+          commitTabs(nextTabs, existing.id)
           return
         }
       }
@@ -408,7 +412,7 @@ export function TabsProvider({
         setNormalTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)))
       }
     },
-    [setActiveTab, setPinnedTabs, storesPinned]
+    [commitTabs, setPinnedTabs, storesPinned]
   )
 
   const addTab = useCallback(
@@ -492,7 +496,12 @@ export function TabsProvider({
 
       const existingTab = projectedTabsRef.current.find((tab) => isSameTabPage(tab, { type, url }))
       if (existingTab) {
-        if (existingTab.url !== url) updateTab(existingTab.id, { url })
+        updateTab(existingTab.id, {
+          url,
+          ...(title !== undefined && { title }),
+          ...('icon' in options && { icon }),
+          ...(metadata !== undefined && { metadata: { ...existingTab.metadata, ...metadata } })
+        })
         setActiveTab(existingTab.id)
         return existingTab.id
       }
