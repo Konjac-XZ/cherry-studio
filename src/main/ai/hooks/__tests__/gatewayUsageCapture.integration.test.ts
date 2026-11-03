@@ -1,5 +1,5 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import type { LanguageModelV3StreamPart, LanguageModelV3Usage } from '@ai-sdk/provider'
+import type { LanguageModelV3, LanguageModelV3StreamPart, LanguageModelV3Usage } from '@ai-sdk/provider'
 import { wrapLanguageModel } from 'ai'
 import type { LanguageModelMiddleware } from 'ai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -64,7 +64,9 @@ function makeScope(): RequestScope {
 
 // Mirrors AiService: feature model adapters in registration order, the usage-capture plugin last,
 // all sorted by the PluginManager and applied through the AI SDK's wrapLanguageModel.
-async function buildWrappedModel(model: { doGenerate?: () => Promise<unknown>; doStream?: () => Promise<unknown> }) {
+async function buildWrappedModel(
+  model: LanguageModelV3 | { doGenerate?: () => Promise<unknown>; doStream?: () => Promise<unknown> }
+) {
   const adapters: AiPlugin[] = collectFromFeatures(makeScope(), [
     gatewayUsageNormalizeFeature,
     gatewayAnthropicCacheFeature
