@@ -4,6 +4,7 @@ sources:
   - src/renderer/components/composer/variants/chat/useManualChatCompaction.tsx
   - src/main/ai/streamManager/context/manualChatCompaction.ts
   - src/main/data/services/manualChatCompaction.ts
+  - src/main/data/services/MessageService.ts
   - src/shared/ipc/schemas/chatContext.ts
 ---
 

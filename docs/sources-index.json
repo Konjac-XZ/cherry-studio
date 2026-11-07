@@ -183,7 +183,7 @@
     },
     {
       "path": "docs/references/chat/manual-context-compaction.md",
-      "sources": ["src/main/ai/streamManager/context/manualChatCompaction.ts","src/main/data/services/manualChatCompaction.ts","src/renderer/components/composer/variants/chat/useManualChatCompaction.tsx","src/shared/ipc/schemas/chatContext.ts"]
+      "sources": ["src/main/ai/streamManager/context/manualChatCompaction.ts","src/main/data/services/MessageService.ts","src/main/data/services/manualChatCompaction.ts","src/renderer/components/composer/variants/chat/useManualChatCompaction.tsx","src/shared/ipc/schemas/chatContext.ts"]
     },
     {
       "path": "docs/references/chat/message-tree.md",

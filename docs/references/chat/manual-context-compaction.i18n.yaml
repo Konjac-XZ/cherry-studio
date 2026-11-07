@@ -1,5 +1,5 @@
 # Bilingual-pair consistency record (docs/i18n/README.md).
 # After editing either side, update its counterpart and re-record with:
 #   pnpm docs:check-pairing --write docs/references/chat/manual-context-compaction.md
-manual-context-compaction.md: 866c896106cf44b265b1477961ce2d02ba4d8d54
-manual-context-compaction.zh.md: 7ceb8b956c342c3167d5440a9ae268a164d61f5c
+manual-context-compaction.md: df97dd97db289ea9d128a3457dfc48860ce64f1f
+manual-context-compaction.zh.md: 7567525dd01352188ab74dede5d44b00e4ceffea
