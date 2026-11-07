@@ -97,6 +97,7 @@ import {
   replaceEditedMessageParts
 } from './chat/messageEditingDraft'
 import { useChatMentionedModels } from './chat/useChatMentionedModels'
+import { useManualChatCompaction } from './chat/useManualChatCompaction'
 import {
   chatComposerTokenId,
   fileToComposerToken,
@@ -319,6 +320,7 @@ const ChatComposerRoot = ({
         }}>
         {resolvedScopeKey ? (
           <ChatComposerInner
+            topic={topic}
             scopeKey={resolvedScopeKey}
             topicId={resolvedTopicId}
             contextUsage={contextUsage}
@@ -360,6 +362,7 @@ interface ChatComposerInnerProps extends Omit<ChatComposerProps, 'scopeKey'>, Ch
 }
 
 const ChatComposerInner = ({
+  topic,
   scopeKey,
   topicId,
   contextUsage,
@@ -933,7 +936,14 @@ const ChatComposerInner = ({
   }, [scopeKey])
 
   const loading = isPending || isSending || awaitingApproval
+  const manualCompaction = useManualChatCompaction({
+    topic,
+    modelId: runtimeModel?.id,
+    disabled: loading || Boolean(editingMessageForCurrentTopic) || isSavingEdit || isStartingNewContext,
+    refresh: chatWrite?.refresh
+  })
   const clearContextDisabled =
+    manualCompaction.pending ||
     loading ||
     Boolean(editingMessageForCurrentTopic) ||
     isSavingEdit ||
@@ -1284,6 +1294,7 @@ const ChatComposerInner = ({
   const mcpToolbarActive = isMcpToolbarActive({ scope: TopicType.Chat, assistant })
   const toolbarCustomTools = useMemo<ComposerToolbarCustomTool[]>(
     () => [
+      ...(chatWrite && topic ? [manualCompaction.tool] : []),
       ...(screenshotEnabled
         ? [
             {
@@ -1344,6 +1355,8 @@ const ChatComposerInner = ({
     [
       addNewTopic,
       chatWrite,
+      topic,
+      manualCompaction.tool,
       clearContextDisabled,
       handleStartNewContext,
       handleTranslateInput,
@@ -1360,6 +1373,7 @@ const ChatComposerInner = ({
 
   const rootPanelAdditionalItems = useMemo<QuickPanelListItem[]>(() => {
     const items: QuickPanelListItem[] = []
+    if (chatWrite && topic && !pinnedToolIds.includes(manualCompaction.tool.id)) items.push(manualCompaction.item)
     if (!chatWrite || pinnedToolIds.includes(CHAT_CLEAR_CONTEXT_TOOL_ID)) return items
 
     const label = t('chat.input.new.context')
@@ -1373,7 +1387,16 @@ const ChatComposerInner = ({
       action: () => void handleStartNewContext()
     })
     return items
-  }, [chatWrite, clearContextDisabled, handleStartNewContext, pinnedToolIds, t])
+  }, [
+    chatWrite,
+    topic,
+    manualCompaction.tool.id,
+    manualCompaction.item,
+    clearContextDisabled,
+    handleStartNewContext,
+    pinnedToolIds,
+    t
+  ])
   useEffect(
     () => toolsRegistry.registerLaunchers('composer-toolbar-settings', [], [customizeFooterAction]),
     [customizeFooterAction, toolsRegistry]
@@ -1899,6 +1922,7 @@ const ChatComposerInner = ({
           placeholder={searching ? t('chat.input.translating') : placeholderText}
           sendMessageShortcut={sendMessageShortcut}
           sendDisabled={
+            manualCompaction.pending ||
             (text.trim().length === 0 && files.length === 0) ||
             (loading && !canSteer) ||
             isSavingEdit ||
@@ -1996,6 +2020,7 @@ const ChatComposerInner = ({
           {...controlSlots}
         />
       </ComposerPinnedToolsProvider>
+      {manualCompaction.dialog}
     </ComposerToolDerivedStateProvider>
   )
 }

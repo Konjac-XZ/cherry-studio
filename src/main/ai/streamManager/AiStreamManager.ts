@@ -21,10 +21,12 @@ import {
 } from '@main/core/lifecycle'
 import type { SourceSnapshot } from '@main/data/services/AiUsageRecordService'
 import { messageService } from '@main/data/services/MessageService'
+import { temporaryChatService } from '@main/data/services/TemporaryChatService'
 import { topicNamingService } from '@main/services/TopicNamingService'
 import { shouldDeferToolOutput } from '@main/utils/messageOutputProjection'
 import { withIdleTimeout } from '@main/utils/withIdleTimeout'
 import { toExecutionFailure } from '@shared/ai/executionFailure'
+import type { ManualChatCompactionRequest, ManualChatCompactionResult } from '@shared/ai/manualChatCompaction'
 import type {
   ActiveExecution,
   AiStreamAttachRequest,
@@ -53,6 +55,7 @@ import type {
 import { AiStreamAdmissionError, type LiveExecutionChangeAdmission, type LiveExecutionChangeIntent } from './admission'
 import { buildCompactReplay, mergeDeltaPayload, splitDeltaPayload } from './buildCompactReplay'
 import { dispatchStreamRequest, type MainDispatchRequest } from './context/dispatch'
+import { compactChatHistory } from './context/manualChatCompaction'
 import { createChatStreamLifecycle } from './lifecycle/ChatStreamLifecycle'
 import { promptStreamLifecycle } from './lifecycle/PromptStreamLifecycle'
 import type { StreamLifecycle } from './lifecycle/StreamLifecycle'
@@ -355,6 +358,8 @@ export class AiStreamManager extends BaseService {
   /** Gate-admitted dispatches still inside `prepareDispatch → send`. Registered before the
    *  first async admission gap can yield to pause/drain, then removed after stream handoff. */
   private readonly inFlightDispatches = new Map<Promise<AiStreamOpenResponse>, string>()
+  private readonly inFlightCompactions = new Map<string, Promise<ManualChatCompactionResult>>()
+  private readonly compactionControllers = new Map<string, AbortController>()
   /** Terminal persistence listeners currently writing by topic. Unlike `hasLiveStream`, this remains
    *  true after terminal status is published and clears before runtime/renderer terminal listeners run. */
   private readonly terminalPersistenceCounts = new Map<string, number>()
@@ -441,6 +446,29 @@ export class AiStreamManager extends BaseService {
         return await admission
       } finally {
         this.inFlightDispatches.delete(admission)
+      }
+    })
+  }
+
+  async compactChatContext(input: ManualChatCompactionRequest): Promise<ManualChatCompactionResult> {
+    await this.reconciled
+    if (this.isShuttingDown) return { status: 'blocked', reason: 'paused' }
+    if (this.hasUnsettledTopicWork(input.topicId)) return { status: 'blocked', reason: 'busy' }
+    return this.withDispatchLock(input.topicId, async () => {
+      if (this.isShuttingDown || this.isWriteQuiesced) return { status: 'blocked', reason: 'paused' }
+      if (this.hasUnsettledTopicWork(input.topicId)) return { status: 'blocked', reason: 'busy' }
+      if (isAgentSessionTopic(input.topicId) || temporaryChatService.hasTopic(input.topicId)) {
+        return { status: 'blocked', reason: 'unsupported' }
+      }
+      const controller = new AbortController()
+      this.compactionControllers.set(input.topicId, controller)
+      const pending = compactChatHistory(input, controller.signal)
+      this.inFlightCompactions.set(input.topicId, pending)
+      try {
+        return await pending
+      } finally {
+        this.inFlightCompactions.delete(input.topicId)
+        this.compactionControllers.delete(input.topicId)
       }
     })
   }
@@ -565,6 +593,9 @@ export class AiStreamManager extends BaseService {
     for (const topicId of this.inFlightChatContinuations.keys()) {
       work.push({ id: `chat-continuation:${topicId}`, summary: 'steer continuation launching' })
     }
+    for (const topicId of this.inFlightCompactions.keys()) {
+      work.push({ id: `compaction:${topicId}`, summary: 'manual context compaction' })
+    }
     return work
   }
 
@@ -579,6 +610,9 @@ export class AiStreamManager extends BaseService {
     }
     for (const [admission, topicId] of this.inFlightDispatches) {
       entries.push([admission, `dispatch:${topicId}`])
+    }
+    for (const [topicId, pending] of this.inFlightCompactions) {
+      entries.push([pending, `compaction:${topicId}`])
     }
     for (const [topicId, launch] of this.inFlightChatContinuations) {
       entries.push([launch, `chat-continuation:${topicId}`])
@@ -623,11 +657,12 @@ export class AiStreamManager extends BaseService {
    */
   protected async onStop(): Promise<void> {
     this.isShuttingDown = true
+    for (const controller of this.compactionControllers.values()) controller.abort()
     const activeTopics = [...this.activeStreams.entries()]
       .filter(([, s]) => isLiveStatus(s.status))
       .map(([topicId]) => topicId)
 
-    if (activeTopics.length === 0) return
+    if (activeTopics.length === 0 && this.inFlightCompactions.size === 0) return
     logger.info('Stopping active streams on shutdown', { count: activeTopics.length })
 
     const loopPromises: Promise<void>[] = []
@@ -640,7 +675,7 @@ export class AiStreamManager extends BaseService {
       this.abort(topicId, 'app-shutdown')
     }
 
-    await Promise.allSettled(loopPromises)
+    await Promise.allSettled([...loopPromises, ...this.inFlightCompactions.values()])
   }
 
   protected onDestroy(): void {
@@ -1010,6 +1045,7 @@ export class AiStreamManager extends BaseService {
 
   /** True while archiving this topic could strand an admitted or queued chat turn. */
   hasUnsettledTopicWork(topicId: string): boolean {
+    if (this.inFlightCompactions.has(topicId)) return true
     const status = this.activeStreams.get(topicId)?.status
     if (status === 'pending' || status === 'streaming' || status === 'awaiting-approval') return true
     if (this.hasTerminalPersistenceInFlight(topicId)) return true

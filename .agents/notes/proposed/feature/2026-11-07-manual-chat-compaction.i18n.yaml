@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/proposed/feature/2026-11-07-manual-chat-compaction.md
+2026-11-07-manual-chat-compaction.md: 3047261c3626ae79ceeb2b560745907e9df1dd9e
+2026-11-07-manual-chat-compaction.zh.md: 83682d4f953fa2a2695fb0112f22f639faca3775

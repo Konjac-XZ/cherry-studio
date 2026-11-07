@@ -8,6 +8,7 @@ import { backupHandlers } from './backup'
 import { binaryHandlers } from './binary'
 import { browserHandlers } from './browser'
 import { channelHandlers } from './channel'
+import { chatContextHandlers } from './chatContext'
 import { cherryCloudHandlers } from './cherryCloud'
 import { cherryinHandlers } from './cherryin'
 import { citationHandlers } from './citation'
@@ -61,6 +62,7 @@ import { windowHandlers } from './window'
  * exposure surface.
  */
 export const ipcHandlers: IpcHandlersFor<IpcRequestSchemas> = {
+  ...chatContextHandlers,
   ...aiHandlers,
   ...voiceHandlers,
   ...apiGatewayHandlers,

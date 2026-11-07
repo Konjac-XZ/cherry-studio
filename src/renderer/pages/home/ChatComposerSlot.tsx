@@ -60,6 +60,7 @@ function ChatComposerSlot({
     placement === 'home' ? (
       <ChatPlacementComposer
         placement="home"
+        topic={topic}
         scopeKey={topic.id}
         topicId={topic.id}
         contextUsage={contextUsage}
@@ -77,6 +78,7 @@ function ChatComposerSlot({
     ) : (
       <ChatPlacementComposer
         placement="docked"
+        topic={topic}
         scopeKey={topic.id}
         topicId={topic.id}
         contextUsage={contextUsage}

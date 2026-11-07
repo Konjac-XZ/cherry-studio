@@ -135,7 +135,7 @@
     },
     {
       "path": "docs/references/ai/translation.md",
-      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/translateService.ts","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/pages/translate/TranslateSettings.tsx","src/renderer/pages/translate/useTranslateReasoningEffort.ts","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
+      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/forkTranslateService.ts","src/main/services/translate/translateRequestOptions.ts","src/main/services/translate/translateService.ts","src/renderer/components/translate/TranslateSettings.tsx","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
     },
     {
       "path": "docs/references/api-gateway/README.md",
@@ -180,6 +180,10 @@
     {
       "path": "docs/references/chat/composer-rich-clipboard.md",
       "sources": ["src/renderer/components/chat/messages","src/renderer/components/composer","src/renderer/utils/message/composerClipboard.ts"]
+    },
+    {
+      "path": "docs/references/chat/manual-context-compaction.md",
+      "sources": ["src/main/ai/streamManager/context/manualChatCompaction.ts","src/main/data/services/manualChatCompaction.ts","src/renderer/components/composer/variants/chat/useManualChatCompaction.tsx","src/shared/ipc/schemas/chatContext.ts"]
     },
     {
       "path": "docs/references/chat/message-tree.md",
