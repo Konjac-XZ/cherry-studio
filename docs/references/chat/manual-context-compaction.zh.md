@@ -29,4 +29,4 @@ sources:
 
 Renderer 调用 `ai.chat.compact`，传入 `topicId`、`anchorMessageId`、`modelId` 和 `keepMessages`。Main handler 委托 `AiStreamManager.compactChatContext`，使用现有话题调度锁，并将已准入操作纳入备份恢复的暂停与排空。关闭应用时取消模型请求，等待其结束，并禁止提交已取消的结果。
 
-独立上下文模块复用现有消息转换与摘要器。持久化 helper 在同步写事务内比较完整源路径和活动话题身份，在指定边界写入 `compactionSummary`，移除冲突的后续标记，并清除旧请求用量锚点。它不删除消息记录，也不改变自动压缩设置。后续持久化上下文构建使用与自动压缩相同的边界表示。
+独立上下文模块复用现有消息转换与摘要器，并调用消息所有者的原子写入口 `MessageService.commitManualCompaction`。所有者将事务和路径读取能力传给内部 helper，由它比较完整源路径和活动话题身份，在指定边界写入 `compactionSummary`，移除冲突的后续标记，并清除旧请求用量锚点。所有者发布提交后的消息投影变更。它不删除消息记录，也不改变自动压缩设置。后续持久化上下文构建使用与自动压缩相同的边界表示。

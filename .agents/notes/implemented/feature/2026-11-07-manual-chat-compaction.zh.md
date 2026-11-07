@@ -18,7 +18,7 @@ Status: implemented
 
 管理器在现有话题调度锁下准入操作，拒绝尚未完成的话题工作，并跟踪已准入的压缩以参与备份恢复的暂停和排空。关闭应用时停止准入、取消模型请求并等待已准入工作结束；取消信号同时约束持久化提交。提交之前，同步事务将话题活动节点、助手归属和完整源路径与请求前快照比较。并发编辑、导航、删除和归档不能发布过期摘要。Agent Session 与临时聊天运行时保持原有行为。
 
-功能逻辑放在新增的 Main 编排与持久化文件、Renderer hook/对话框及专用 IPC schema/handler 文件中。现有文件仅增加注册、生命周期协调和输入框接入。自动压缩行为不变。
+功能逻辑放在新增的 Main 编排与持久化文件、Renderer hook/对话框及专用 IPC schema/handler 文件中。现有文件仅增加注册、生命周期协调、输入框接入及由 MessageService 所有的原子写薄入口。独立事务 helper 接收所有者提供的事务和路径读取能力；AI 代码不直接调用该 helper。自动压缩行为不变。
 
 用户明确豁免本次本地实现的 Spec PR、GitHub Approval 和 stacked PR 前置流程，并要求每轮修复后由全新 GPT-6 Astra 代理审查，最后远程打包并下载安装包。任何审查代理都不复用。
 
@@ -41,5 +41,5 @@ Status: implemented
 - AC4 — 数据库和 Renderer 用例覆盖无需操作、空摘要、服务商失败、错误反馈，以及失败时保留先前上下文。
 - AC5 — `AiStreamManager.manualCompaction.test.ts` 的 5 项准入/排空/关闭测试通过；数据库用例拒绝编辑或导航后的过期路径，以及不兼容的上下文设置。既有 pause、dispatch 和 manager 测试也通过。
 - AC6 — MyServer-Windows 上 235 项 Main、189 项 Renderer 和 7 项 Shared 定向测试通过（共 431 项），完整 Node/Web 类型检查通过。本地定向 ESLint/Oxlint/格式检查、本地化和完整文档检查通过。
-- AC7 — 每个运行时候选都由不同的全新 GPT-6 Astra 代理审查。第一轮的关闭生命周期、测试类型和文档配对问题已修复；第二轮独立审查 `22fa0d7cf788a52e896e79ca25517c29cb831c91` 的完整运行时差异，明确放行且无更多问题。
-- AC8 — 带签名和 signoff 的运行时代码版本 `22fa0d7cf788a52e896e79ca25517c29cb831c91` 在 MyServer-Windows 打包为完整 global Windows x64 安装包（303241821 字节，Authenticode 未签名）。工作区和打包后的 Electron 程序通过真实 SQLite SQL/ABI 检查，打包运行时资源通过完整性/版本检查。安装包已下载至 `dist/manual-compact-20261107-22fa0d7cf7/`，字节数和 SHA-256 一致，记录在 `artifact-manifest.json`。
+- AC7 — 每轮审查都使用新创建的 GPT-6 Astra 代理。已修复采纳的关闭生命周期、测试类型、文档配对和持久化归属问题；独立审查记录随安装包保存在 `REVIEW.md` 中。
+- AC8 — 带签名和 signoff 的运行时代码在 MyServer-Windows 打包为完整 global Windows x64 安装包（Authenticode 未签名）。工作区和打包后的 Electron 程序通过真实 SQLite SQL/ABI 检查，打包运行时资源通过完整性/版本检查。已下载安装包的精确源版本、字节数、SHA-256 和打包命令记录在 `dist/manual-compact-20261107-final/artifact-manifest.json` 中，传输结果与该清单核对一致。

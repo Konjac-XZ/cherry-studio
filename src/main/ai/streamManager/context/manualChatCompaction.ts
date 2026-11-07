@@ -8,7 +8,6 @@ import { resolveCompressionModel } from '@main/ai/contextBuild/resolveCompressio
 import { resolveContextSettings } from '@main/ai/contextBuild/resolveContextSettings'
 import { resolveGlobalContextSettings } from '@main/ai/contextBuild/resolveRequestContextSettings'
 import { toModelMessages } from '@main/ai/messages/messageRules'
-import { commitManualChatCompaction } from '@main/data/services/manualChatCompaction'
 import { messageService } from '@main/data/services/MessageService'
 import { modelService } from '@main/data/services/ModelService'
 import { topicService } from '@main/data/services/TopicService'
@@ -46,7 +45,7 @@ export async function compactChatHistory(
   const foldCount = history.length - input.keepMessages
   if (foldCount <= 0) {
     if (!history.some((message) => message.compactionSummary)) return { status: 'skipped' }
-    const restored = commitManualChatCompaction({
+    const restored = messageService.commitManualCompaction({
       topicId: input.topicId,
       anchorMessageId: input.anchorMessageId,
       assistantId: topic.assistantId,
@@ -118,7 +117,7 @@ export async function compactChatHistory(
   const currentSettings = resolveSettings()
   if (!currentSettings.enabled) return { status: 'blocked', reason: 'context-disabled' }
   if (currentSettings.maxMessages != null) return { status: 'blocked', reason: 'message-window' }
-  const committed = commitManualChatCompaction({
+  const committed = messageService.commitManualCompaction({
     topicId: input.topicId,
     anchorMessageId: input.anchorMessageId,
     assistantId: topic.assistantId,

@@ -52,6 +52,7 @@ import { hasClearContextPart, isBlankUserTurn, readCherryMeta } from '@shared/da
 
 import { aiUsageRecordService, mergeMessageRuntimeStats } from './AiUsageRecordService'
 import { getDataService, registerDataService } from './dataServiceRegistry'
+import { commitManualChatCompactionTx, type ManualChatCompactionCommitInput } from './manualChatCompaction'
 import { isAssistantActivityTransition, isConversationActivityRole } from './utils/activityTime'
 import { type SearchFetchContext, searchWithCursor } from './utils/ftsSearch'
 import { asNumericKey, decodeListCursor, encodeCursor, keysetOrdering } from './utils/keysetCursor'
@@ -773,6 +774,20 @@ export class MessageService {
       tx.update(messageTable).set({ compactionSummary: summary }).where(eq(messageTable.id, id)).run()
     })
     logger.info('Set message compactionSummary', { id, length: summary.length })
+  }
+
+  commitManualCompaction(input: ManualChatCompactionCommitInput): boolean {
+    const committed = application
+      .get('DbService')
+      .withWriteTx((tx) => commitManualChatCompactionTx(tx, input, () => this.getPathToNode(input.anchorMessageId)))
+    if (committed) {
+      notifyDataApiDataChange([
+        { endpoint: '/topics/:topicId/messages', kind: 'projection', routeParams: { topicId: input.topicId } },
+        { endpoint: '/messages/:id', entityIds: input.expectedPath.map((message) => message.id) }
+      ])
+      logger.info('Committed manual context compaction', { topicId: input.topicId, boundaryId: input.boundaryId })
+    }
+    return committed
   }
 
   search(query: MessageContentSearchInput) {
