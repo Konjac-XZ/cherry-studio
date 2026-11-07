@@ -1,6 +1,6 @@
 # Agent Note: 手动压缩聊天上下文
 
-Status: proposed
+Status: implemented
 
 [English](2026-11-07-manual-chat-compaction.md) | 中文
 
@@ -8,7 +8,7 @@ Status: proposed
 
 普通聊天只能在轮次准备或工具循环期间压缩。用户无法在指定近期原文消息数量的同时，主动生成持久化摘要。
 
-## Proposal
+## Decision
 
 在聊天输入框工具菜单中提供**压缩上下文**，并允许固定到工具栏。对话框接受非负整数，默认保留最近四条消息。按当前分支最后一次清空上下文之后的消息计算，用户消息与助手消息分别计数。零表示全部压缩。命令不会提交草稿或生成助手回答。
 
@@ -29,17 +29,17 @@ Status: proposed
 - 修改长期最近 N 条设置：该设置将更早内容排除在请求之外，而不是将其摘要。
 - 重建整个上下文管线：没有必要；复用现有压缩原语，不改变自动调度。
 
-## Acceptance criteria
-
-- AC1 — 聊天用户可从工具菜单打开对话框，指定非负保留数量，并可固定该操作；草稿不会发送。（验证：renderer；负责人：实现代理）
-- AC2 — 摘要模型只接收精确保留后缀之前的消息，包括奇数条和零条；消息记录保持完整。（验证：unit 和 database；负责人：实现代理）
-- AC3 — 后续上下文构建使用成功生成的摘要，涵盖重复压缩以及将保留边界移至已有标记之前的情况。（验证：database 和 unit；负责人：实现代理）
-- AC4 — 历史或前缀为空、边界已应用时报告无需操作；服务商失败和空摘要保留原上下文并显示错误。（验证：unit 和 renderer；负责人：实现代理）
-- AC5 — 忙碌、暂停、临时聊天/Agent Session、固定窗口、上下文关闭和路径过期的请求不能提交；已准入写入参与恢复排空。（验证：manager 和 database；负责人：实现代理）
-- AC6 — 现有自动压缩和输入框消费者保持原有行为；变更通过定向测试、lint、类型检查、本地化和文档检查，或明确环境限制。（验证：focused checks；负责人：实现代理）
-- AC7 — 每轮审查都使用新创建的 GPT-6 Astra 代理；修复采纳的问题，直至全新审查明确放行。（验证：review record；负责人：实现代理）
-- AC8 — 带签名和 signoff 的源代码版本在 MyServer-Windows 打包，验证后的安装包下载到本地。（验证：packaged artifact；负责人：实现代理）
-
-## Risks
+## Consequences
 
 摘要可能遗漏细节；原始历史与既有附件读取权限仍然保留。大型前缀可能被现有压缩器的输入预算进一步裁减。跨窗口编辑可能使已付费的摘要请求失效；此时拒绝提交，不覆盖较新的状态。本地环境未授权 Computer Use，因此应用视觉/手动验收与组件及打包证据分开记录。
+
+## Verification
+
+- AC1 — Renderer 的 `useManualChatCompaction.test.tsx`、`ChatComposer.test.tsx` 和 `ChatComposerSlot.test.tsx` 全部通过（189 项测试）：涵盖独立命令、数量输入、进度、结果、导航和既有输入框消费者。
+- AC2 — `src/main/ai/streamManager/context/__tests__/manualChatCompaction.test.ts` 使用生产迁移后的 SQLite 验证通过：精确的奇数/零条保留数量不会将保留后缀送入摘要模型，并保持消息记录完整。
+- AC3 — 同一数据库测试覆盖重复边界、跨越保留范围的旧标记和恢复全部原文；`PersistentChatContextProvider.compaction.test.ts` 的 31 项既有消费者测试通过。
+- AC4 — 数据库和 Renderer 用例覆盖无需操作、空摘要、服务商失败、错误反馈，以及失败时保留先前上下文。
+- AC5 — `AiStreamManager.manualCompaction.test.ts` 的 5 项准入/排空/关闭测试通过；数据库用例拒绝编辑或导航后的过期路径，以及不兼容的上下文设置。既有 pause、dispatch 和 manager 测试也通过。
+- AC6 — MyServer-Windows 上 235 项 Main、189 项 Renderer 和 7 项 Shared 定向测试通过（共 431 项），完整 Node/Web 类型检查通过。本地定向 ESLint/Oxlint/格式检查、本地化和完整文档检查通过。
+- AC7 — 每个运行时候选都由不同的全新 GPT-6 Astra 代理审查。第一轮的关闭生命周期、测试类型和文档配对问题已修复；第二轮独立审查 `22fa0d7cf788a52e896e79ca25517c29cb831c91` 的完整运行时差异，明确放行且无更多问题。
+- AC8 — 带签名和 signoff 的运行时代码版本 `22fa0d7cf788a52e896e79ca25517c29cb831c91` 在 MyServer-Windows 打包为完整 global Windows x64 安装包（303241821 字节，Authenticode 未签名）。工作区和打包后的 Electron 程序通过真实 SQLite SQL/ABI 检查，打包运行时资源通过完整性/版本检查。安装包已下载至 `dist/manual-compact-20261107-22fa0d7cf7/`，字节数和 SHA-256 一致，记录在 `artifact-manifest.json`。
