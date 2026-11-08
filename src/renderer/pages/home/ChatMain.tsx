@@ -8,6 +8,7 @@ import type {
   MessageStreamingLayers
 } from '@renderer/components/chat/messages/types'
 import type { Assistant } from '@renderer/types/assistant'
+import type { ChatCompactionBoundary } from '@renderer/types/message'
 import type { Topic } from '@renderer/types/topic'
 import type { CherryMessagePart, CherryUIMessage } from '@shared/data/types/message'
 
@@ -17,6 +18,7 @@ interface ChatMainProps {
   topic: Topic
   assistant?: Assistant
   messages: CherryUIMessage[]
+  compactionBoundary?: ChatCompactionBoundary
   partsByMessageId: Record<string, CherryMessagePart[]>
   streamingLayers: MessageStreamingLayers
   onBindRuntime: NonNullable<MessageListActions['bindRuntime']>
@@ -33,6 +35,7 @@ const ChatMain: FC<ChatMainProps> = ({
   topic,
   assistant,
   messages,
+  compactionBoundary,
   partsByMessageId,
   streamingLayers,
   onBindRuntime,
@@ -48,6 +51,7 @@ const ChatMain: FC<ChatMainProps> = ({
     topic,
     assistant,
     messages,
+    compactionBoundary,
     partsByMessageId,
     streamingLayers,
     onBindRuntime,

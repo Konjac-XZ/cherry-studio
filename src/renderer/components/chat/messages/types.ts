@@ -4,7 +4,7 @@ import type { DeleteMessageOptions, MessageDeleteAvailability } from '@renderer/
 import type { SerializedError } from '@renderer/types/error'
 import type { FileMetadata } from '@renderer/types/file'
 import type { InputFilePreview } from '@renderer/types/inputFilePreview'
-import type { Citation, MessageUiState } from '@renderer/types/message'
+import type { ChatCompactionBoundary, Citation, MessageUiState } from '@renderer/types/message'
 import type { MessageExportTarget, MessageExportView } from '@renderer/types/messageExport'
 import type { McpTool } from '@renderer/types/tool'
 import type { Topic } from '@renderer/types/topic'
@@ -329,6 +329,7 @@ export interface MessageListState {
   /** When provided, streaming updates stay isolated from historical message subtrees. */
   streamingLayers?: MessageStreamingLayers
   beforeList?: ReactNode
+  compactionBoundary?: ChatCompactionBoundary
   /** Transient presentation inside the scroller, excluded from history actions and exports. */
   afterMessages?: ReactNode
   /** Optional adapter-owned content rendered after one message's body. */

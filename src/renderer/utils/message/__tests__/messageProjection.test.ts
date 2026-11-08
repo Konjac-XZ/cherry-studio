@@ -20,12 +20,14 @@ describe('sharedMessageToUIMessage', () => {
       modelId: 'provider::model',
       messageSnapshot: null,
       stats: null,
+      compactionSummary: 'Persisted context summary',
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z'
     })
 
     expect(message.metadata?.turnOptions).toEqual({ reasoningEffort: 'high', fastMode: true })
     expect(message.metadata?.modelSelection).toBe('explicit')
+    expect(message.metadata?.compactionSummary).toBe('Persisted context summary')
   })
 
   it('projects presentation visibility without removing the persisted content', () => {

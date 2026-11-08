@@ -218,6 +218,9 @@ export interface CherryUIMessageMetadata {
   /** Presentation-only visibility projected from the persisted message data. */
   hiddenInChat?: boolean
 
+  /** Durable summary covering this message and its preceding context. */
+  compactionSummary?: string | null
+
   /**
    * Total-tokens convenience mirror of `MessageStats.totalTokens`, populated by
    * the DB→UI projection so call-sites that only need the single counter can

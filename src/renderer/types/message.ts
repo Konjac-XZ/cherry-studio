@@ -31,6 +31,12 @@ export interface MessageUiState {
   disclosures?: Record<string, boolean>
 }
 
+export interface ChatCompactionBoundary {
+  /** Absent when the summarized prefix contains no visible messages. */
+  afterMessageId?: string
+  summary: string
+}
+
 export type LegacyMessage = {
   id: string
   assistantId: string

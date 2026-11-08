@@ -1,4 +1,4 @@
-import { Shrink } from 'lucide-react'
+import { RotateCcw, Shrink } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -48,16 +48,19 @@ export function useManualChatCompaction({
 }) {
   const { t } = useTranslation()
   const inputId = useId()
-  const [target, setTarget] = useState<Omit<ManualChatCompactionRequest, 'keepMessages'> | null>(null)
+  const [target, setTarget] = useState<
+    (Omit<ManualChatCompactionRequest, 'keepMessages' | 'modelId'> & { modelId?: UniqueModelId }) | null
+  >(null)
   const [keep, setKeep] = useState('4')
-  const [pending, setPending] = useState(false)
+  const [operation, setOperation] = useState<'compact' | 'restore' | null>(null)
+  const pending = operation !== null
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null)
   const epoch = useRef(0)
   const inFlight = useRef(false)
   useEffect(() => {
     epoch.current += 1
     setTarget(null)
-    setPending(false)
+    setOperation(null)
     setFeedback(null)
     return () => {
       epoch.current += 1
@@ -65,11 +68,11 @@ export function useManualChatCompaction({
   }, [topic?.id])
 
   const open = useCallback(() => {
-    if (disabled || pending || !topic?.activeNodeId || !modelId) return
+    if (disabled || pending || !topic?.activeNodeId) return
     setTarget({ topicId: topic.id, anchorMessageId: topic.activeNodeId, modelId })
     setFeedback(null)
   }, [disabled, modelId, pending, topic])
-  const unavailable = disabled || pending || !topic?.activeNodeId || !modelId
+  const unavailable = disabled || pending || !topic?.activeNodeId
   const tool = useMemo<ComposerToolbarCustomTool>(
     () => ({
       id: TOOL_ID,
@@ -77,6 +80,7 @@ export function useManualChatCompaction({
       icon: <Shrink size={18} aria-hidden />,
       disabled: unavailable,
       requiresPanel: false,
+      availableWithoutModel: true,
       onSelect: open
     }),
     [open, t, unavailable]
@@ -95,19 +99,28 @@ export function useManualChatCompaction({
   const keepCount = keep.trim() === '' ? NaN : Number(keep)
   const valid = Number.isSafeInteger(keepCount) && keepCount >= 0
 
-  const submit = async () => {
-    if (!target || !valid || disabled || inFlight.current) return
+  const submit = async (action: 'compact' | 'restore') => {
+    if (!target || (action === 'compact' && (!valid || !target.modelId)) || disabled || inFlight.current) return
     const startedEpoch = epoch.current
     inFlight.current = true
-    setPending(true)
+    setOperation(action)
     setFeedback(null)
     try {
-      const result = await ipcApi.request('ai.chat.compact', { ...target, keepMessages: keepCount })
+      const result =
+        action === 'restore'
+          ? await ipcApi.request('ai.chat.restore_context', {
+              topicId: target.topicId,
+              anchorMessageId: target.anchorMessageId
+            })
+          : await ipcApi.request('ai.chat.compact', { ...target, modelId: target.modelId!, keepMessages: keepCount })
       if (epoch.current !== startedEpoch) return
       if (result.status === 'done') {
         setFeedback({
           error: false,
-          text: t('chat.compact.done', { count: result.foldedMessages, kept: result.keptMessages })
+          text:
+            action === 'restore'
+              ? t('chat.compact.restored')
+              : t('chat.compact.done', { count: result.foldedMessages, kept: result.keptMessages })
         })
         // The durable write already succeeded; a failed refresh must not turn it into a failed compaction.
         if (refresh)
@@ -115,16 +128,25 @@ export function useManualChatCompaction({
             .then(refresh)
             .catch((error) => logger.warn('Failed to refresh compacted history', { error }))
       } else if (result.status === 'skipped') {
-        setFeedback({ error: false, text: t('chat.compact.skipped') })
+        setFeedback({
+          error: false,
+          text: t(action === 'restore' ? 'chat.compact.restore_empty' : 'chat.compact.skipped')
+        })
       } else {
         setFeedback({ error: true, text: t(BLOCKED_KEYS[result.reason]) })
       }
     } catch (error) {
       if (epoch.current !== startedEpoch) return
-      setFeedback({ error: true, text: formatErrorMessageWithPrefix(error, t('chat.compact.failed')) })
+      setFeedback({
+        error: true,
+        text: formatErrorMessageWithPrefix(
+          error,
+          t(action === 'restore' ? 'chat.compact.restore_failed' : 'chat.compact.failed')
+        )
+      })
     } finally {
       inFlight.current = false
-      if (epoch.current === startedEpoch) setPending(false)
+      if (epoch.current === startedEpoch) setOperation(null)
     }
   }
 
@@ -134,7 +156,7 @@ export function useManualChatCompaction({
       onOpenChange={(next) => {
         if (!next && !pending) setTarget(null)
       }}>
-      <DialogContent size="sm" closeOnOverlayClick={false} showCloseButton={!pending}>
+      <DialogContent closeLabel={t('common.close')} closeOnOverlayClick={false} showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>{t('chat.compact.title')}</DialogTitle>
           <DialogDescription>{t('chat.compact.description')}</DialogDescription>
@@ -143,7 +165,7 @@ export function useManualChatCompaction({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            void submit()
+            void submit('compact')
           }}>
           <div className="flex flex-col gap-2">
             <Label htmlFor={inputId}>{t('chat.compact.keep')}</Label>
@@ -161,17 +183,29 @@ export function useManualChatCompaction({
               }}
             />
           </div>
-          {pending ? <p role="status">{t('chat.compact.running')}</p> : null}
+          {pending ? (
+            <p role="status">{t(operation === 'restore' ? 'chat.compact.restoring' : 'chat.compact.running')}</p>
+          ) : null}
           {feedback ? (
             <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-error' : undefined}>
               {feedback.text}
             </p>
           ) : null}
+          <p className="text-sm text-muted-foreground">{t('chat.compact.restore_hint')}</p>
           <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              className="sm:mr-auto"
+              disabled={pending || disabled}
+              onClick={() => void submit('restore')}>
+              <RotateCcw size={16} aria-hidden />
+              {t('chat.compact.restore')}
+            </Button>
             <Button type="button" variant="outline" disabled={pending} onClick={() => setTarget(null)}>
               {t('common.close')}
             </Button>
-            <Button type="submit" disabled={pending || disabled || !valid}>
+            <Button type="submit" disabled={pending || disabled || !valid || !target?.modelId}>
               {t('chat.compact.action')}
             </Button>
           </DialogFooter>

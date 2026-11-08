@@ -9,8 +9,8 @@ import { createUniqueModelId } from '@shared/data/types/model'
 import { AiStreamManager } from '../AiStreamManager'
 import type { AiStreamManagerConfig } from '../types'
 
-const { compact } = vi.hoisted(() => ({ compact: vi.fn() }))
-vi.mock('../context/manualChatCompaction', () => ({ compactChatHistory: compact }))
+const { compact, restore } = vi.hoisted(() => ({ compact: vi.fn(), restore: vi.fn() }))
+vi.mock('../context/manualChatCompaction', () => ({ compactChatHistory: compact, restoreChatHistory: restore }))
 
 describe('manual compaction admission', () => {
   setupTestDatabase()
@@ -23,6 +23,7 @@ describe('manual compaction admission', () => {
     manager = new Ctor()
     await (manager as unknown as { onInit(): Promise<void> }).onInit()
     compact.mockReset().mockResolvedValue({ status: 'done', foldedMessages: 4, keptMessages: 3 })
+    restore.mockReset().mockResolvedValue({ status: 'done', foldedMessages: 0, keptMessages: 7 })
   })
   afterEach(() => BaseService.resetInstances())
 
@@ -31,6 +32,29 @@ describe('manual compaction admission', () => {
     expect(await manager.compactChatContext(request)).toEqual({ status: 'blocked', reason: 'paused' })
     hold.dispose()
     expect(await manager.compactChatContext(request)).toEqual({ status: 'done', foldedMessages: 4, keptMessages: 3 })
+  })
+
+  it('gates restoration with the same pause, busy and unsupported-topic rules', async () => {
+    const hold = manager.pause('backup')
+    expect(await manager.restoreChatContext(request)).toEqual({ status: 'blocked', reason: 'paused' })
+    hold.dispose()
+    expect(await manager.restoreChatContext({ ...request, topicId: 'agent-session:x' })).toEqual({
+      status: 'blocked',
+      reason: 'unsupported'
+    })
+    let finish!: (result: ManualChatCompactionResult) => void
+    compact.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const work = manager.compactChatContext(request)
+    await vi.waitFor(() => expect(manager.hasUnsettledTopicWork('chat')).toBe(true))
+    expect(await manager.restoreChatContext(request)).toEqual({ status: 'blocked', reason: 'busy' })
+    finish({ status: 'done', foldedMessages: 4, keptMessages: 3 })
+    await work
+    expect(await manager.restoreChatContext(request)).toEqual({ status: 'done', foldedMessages: 0, keptMessages: 7 })
   })
 
   it('includes admitted compactions in restore drain and topic busy checks', async () => {

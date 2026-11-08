@@ -11,7 +11,11 @@ import { toModelMessages } from '@main/ai/messages/messageRules'
 import { messageService } from '@main/data/services/MessageService'
 import { modelService } from '@main/data/services/ModelService'
 import { topicService } from '@main/data/services/TopicService'
-import type { ManualChatCompactionRequest, ManualChatCompactionResult } from '@shared/ai/manualChatCompaction'
+import type {
+  ManualChatCompactionRequest,
+  ManualChatCompactionResult,
+  RestoreChatContextRequest
+} from '@shared/ai/manualChatCompaction'
 import { type CherryUIMessage, type MessageRole, toContentRole } from '@shared/data/types/message'
 import { parseUniqueModelId } from '@shared/data/types/model'
 import { hasClearContextPart } from '@shared/data/types/uiParts'
@@ -19,6 +23,30 @@ import { hasClearContextPart } from '@shared/data/types/uiParts'
 import { applyDeepestMarker } from './compaction'
 
 const logger = loggerService.withContext('manualChatCompaction')
+
+export async function restoreChatHistory(
+  input: RestoreChatContextRequest,
+  signal?: AbortSignal
+): Promise<ManualChatCompactionResult> {
+  signal?.throwIfAborted()
+  const topic = topicService.getById(input.topicId)
+  if (topic.activeNodeId !== input.anchorMessageId) return { status: 'blocked', reason: 'changed' }
+  const path = messageService.getPathToNode(input.anchorMessageId)
+  if (path.some((message) => message.topicId !== input.topicId)) return { status: 'blocked', reason: 'changed' }
+  const lastClear = path.findLastIndex((message) => hasClearContextPart(message.data.parts))
+  const history = path.slice(lastClear + 1).filter((message) => message.role !== 'root')
+  if (!history.some((message) => message.compactionSummary)) return { status: 'skipped' }
+  const restored = messageService.commitManualCompaction({
+    ...input,
+    assistantId: topic.assistantId,
+    expectedPath: path,
+    boundaryId: history[0].id,
+    summary: null
+  })
+  return restored
+    ? { status: 'done', foldedMessages: 0, keptMessages: history.length }
+    : { status: 'blocked', reason: 'changed' }
+}
 
 export async function compactChatHistory(
   input: ManualChatCompactionRequest,

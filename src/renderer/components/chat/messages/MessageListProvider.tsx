@@ -50,6 +50,7 @@ type MessageListDataValue = Pick<
   MessageListState,
   | 'topic'
   | 'beforeList'
+  | 'compactionBoundary'
   | 'afterMessages'
   | 'messageTail'
   | 'activeTurnStatus'
@@ -125,6 +126,7 @@ export const MessageListProvider = ({ value, children }: { value: MessageListPro
     () => ({
       topic: state.topic,
       beforeList: state.beforeList,
+      compactionBoundary: state.compactionBoundary,
       afterMessages: state.afterMessages,
       messageTail: state.messageTail,
       activeTurnStatus: state.activeTurnStatus,
@@ -142,6 +144,7 @@ export const MessageListProvider = ({ value, children }: { value: MessageListPro
     [
       state.topic,
       state.beforeList,
+      state.compactionBoundary,
       state.afterMessages,
       state.messageTail,
       state.activeTurnStatus,

@@ -4,7 +4,11 @@ import i18n from 'i18next'
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.unmock('@cherrystudio/ui')
+
 import { exportService } from '@renderer/services/ExportService'
+import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
+import type { CherryUIMessage } from '@shared/data/types/message'
 
 import { ChatBottomOverlayInsetProvider } from '../../layout/ChatViewportInsetContext'
 import type { MessageVirtualListHandle } from '../list/MessageVirtualList'
@@ -17,6 +21,7 @@ import {
   type MessageListProviderValue,
   type MessageListRuntime
 } from '../types'
+import { toMessageListItem } from '../utils/messageListItem'
 
 const scrollToBottom = vi.fn()
 const scrollToTop = vi.fn()
@@ -409,6 +414,63 @@ const readBlobText = (blob: Blob) =>
   })
 
 describe('MessageList', () => {
+  it('updates and removes the summary barrier when persisted compaction changes', async () => {
+    const user = userEvent.setup()
+    const message = createMessage('m1', 'assistant')
+    const tree = (summary?: string) => (
+      <MessageListProvider
+        value={createValue([message], { compactionBoundary: summary ? { afterMessageId: 'm1', summary } : undefined })}>
+        <MessageList />
+      </MessageListProvider>
+    )
+    const mounted = render(tree('Durable summary'))
+    await user.click(screen.getByRole('button', { name: 'View summary' }))
+    expect(await screen.findByRole('region', { name: 'Context summary' })).toHaveTextContent('Durable summary')
+    await user.keyboard('{Escape}')
+    mounted.rerender(tree())
+    expect(screen.queryByRole('button', { name: 'View summary' })).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])(
+    'keeps a hidden-prefix summary before retained replies, with clear-context=%s',
+    async (withClear) => {
+      const user = userEvent.setup()
+      const hidden: CherryUIMessage = {
+        id: 'hidden',
+        role: 'user',
+        parts: [{ type: 'text', text: 'hidden input' }],
+        metadata: {
+          hiddenInChat: true,
+          compactionSummary: 'Hidden input summary',
+          isActiveBranch: true
+        }
+      }
+      const retained: CherryUIMessage = {
+        id: 'retained',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'retained answer' }],
+        metadata: { status: 'success', isActiveBranch: true }
+      }
+      const clear: CherryUIMessage = { id: 'clear', role: 'user', parts: [{ type: 'data-clear', data: {} }] }
+      const projected = projectVisibleCompactionBoundary([...(withClear ? [clear] : []), hidden, retained])
+      render(
+        <MessageListProvider
+          value={createValue(
+            projected.messages.map((m) => toMessageListItem(m, { topicId: 'topic-1' })),
+            { compactionBoundary: projected.boundary }
+          )}>
+          <MessageList />
+        </MessageListProvider>
+      )
+      const barrier = screen.getByText('Earlier context compacted')
+      const reply = screen.getByTestId('message-node-retained')
+      expect(barrier.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.queryByText('hidden input')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'View summary' }))
+      expect(await screen.findByRole('region', { name: 'Context summary' })).toHaveTextContent('Hidden input summary')
+    }
+  )
+
   it('keeps transient content in the same scroller, including an empty conversation', () => {
     const { rerender } = render(
       <MessageListProvider value={createValue([], { afterMessages: <div role="status">Uploading report.pdf</div> })}>

@@ -500,6 +500,7 @@ class AiStreamManager {
   abort(topicId: string, reason: string): void
   abortAndDrain(topicId: string, reason: string): Promise<void>
   compactChatContext(input: ManualChatCompactionRequest): Promise<ManualChatCompactionResult>
+  restoreChatContext(input: RestoreChatContextRequest): Promise<ManualChatCompactionResult>
   hasLiveStream(topicId: string): boolean
   // Queue a steer user row persisted while a turn was live; the running turn
   // yields and `onExecutionDone` chains a `steer-continuation` to answer it.
@@ -832,6 +833,7 @@ chunks-only prompt stream with no message target. See
 | `ai.stream.detach` | `{ topicId }` | void | Unsubscribe (stream continues) |
 | `ai.stream.abort` | `{ topicId }` | void | Stop current generation; resolves after terminal persistence and Agent runtime close settle |
 | `ai.chat.compact` | `{ topicId, anchorMessageId, modelId, keepMessages }` | `{ status, ...result }` | Standalone durable compaction; see [Manual Context Compaction](../chat/manual-context-compaction.md) |
+| `ai.chat.restore_context` | `{ topicId, anchorMessageId }` | `{ status, ...result }` | Restore the current branch's original context without a model call |
 
 > Topic status snapshots need no dedicated IPC: a new window pulls every
 > `topic.stream.statuses.${topicId}` entry via `Cache_GetAllShared` on

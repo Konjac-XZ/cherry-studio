@@ -10,7 +10,7 @@ import { messageService } from '@data/services/MessageService'
 import { createUniqueModelId } from '@shared/data/types/model'
 
 import { applyDeepestMarker } from '../compaction'
-import { compactChatHistory } from '../manualChatCompaction'
+import { compactChatHistory, restoreChatHistory } from '../manualChatCompaction'
 
 const { summarize, resolveModel } = vi.hoisted(() => ({ summarize: vi.fn(), resolveModel: vi.fn() }))
 vi.mock('@cherrystudio/ai-core', async (importOriginal) => ({
@@ -98,6 +98,38 @@ describe('manual chat compaction', () => {
     await compactChatHistory(input)
     expect(await compactChatHistory(input)).toEqual({ status: 'skipped' })
     expect(summarize.mock.calls).toHaveLength(1)
+  })
+
+  it('restores every current-context marker without a model, even with context disabled and a fixed window', async () => {
+    messageService.setCompactionSummary('m2', 'older')
+    messageService.setCompactionSummary('m4', 'latest')
+    const data = path().map((m) => m.data)
+    MockMainPreferenceServiceUtils.setPreferenceValue('chat.context_settings.enabled', false)
+    MockMainPreferenceServiceUtils.setPreferenceValue('chat.context_settings.max_messages', 2)
+    expect(await restoreChatHistory(input)).toEqual({ status: 'done', foldedMessages: 0, keptMessages: 6 })
+    expect(served().map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4', 'm5', 'm6'])
+    expect(path().map((m) => m.data)).toEqual(data)
+    expect(path().every((m) => !m.compactionSummary && m.stats?.contextTokens === undefined)).toBe(true)
+    expect(await restoreChatHistory(input)).toEqual({ status: 'skipped' })
+    expect(resolveModel).not.toHaveBeenCalled()
+  })
+
+  it('restores only the active context and refuses a stale branch', async () => {
+    messageService.setCompactionSummary('m1', 'before clear')
+    messageService.setCompactionSummary('m4', 'current')
+    dbh.db
+      .update(messageTable)
+      .set({ data: { parts: [{ type: 'data-clear', data: {} }] } })
+      .where(eq(messageTable.id, 'm2'))
+      .run()
+    expect(await restoreChatHistory({ ...input, anchorMessageId: 'm4' })).toEqual({
+      status: 'blocked',
+      reason: 'changed'
+    })
+    expect(messageService.getById('m4').compactionSummary).toBe('current')
+    expect(await restoreChatHistory(input)).toMatchObject({ status: 'done', keptMessages: 4 })
+    expect(messageService.getById('m1').compactionSummary).toBe('before clear')
+    expect(messageService.getById('m4').compactionSummary).toBeNull()
   })
 
   it('restores all raw messages when the retention count covers a previously compacted conversation', async () => {

@@ -43,6 +43,7 @@ import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { popup } from '@renderer/services/popup'
 import { toast } from '@renderer/services/toast'
 import type { Assistant } from '@renderer/types/assistant'
+import type { ChatCompactionBoundary } from '@renderer/types/message'
 import type { ExportMessagesToObsidian } from '@renderer/types/messageExport'
 import type { Topic } from '@renderer/types/topic'
 import { formatErrorMessageWithPrefix, isAbortError } from '@renderer/utils/error'
@@ -79,6 +80,7 @@ interface HomeMessageListParams {
   topic: Topic
   assistant?: Assistant
   messages: CherryUIMessage[]
+  compactionBoundary?: ChatCompactionBoundary
   partsByMessageId: Record<string, CherryMessagePart[]>
   streamingLayers?: MessageStreamingLayers
   isInitialLoading?: boolean
@@ -98,6 +100,7 @@ export function useHomeMessageListProviderValue({
   topic,
   assistant,
   messages,
+  compactionBoundary,
   partsByMessageId,
   streamingLayers,
   isInitialLoading = false,
@@ -800,6 +803,7 @@ export function useHomeMessageListProviderValue({
     () => ({
       topic,
       messages: messageItems,
+      compactionBoundary,
       partsByMessageId,
       streamingLayers,
       isInitialLoading,
@@ -836,6 +840,7 @@ export function useHomeMessageListProviderValue({
       menuConfig,
       messageUiStateCache.getMessageUiState,
       messageItems,
+      compactionBoundary,
       messageActivityStore,
       messageNavigation,
       partsByMessageId,

@@ -11,6 +11,12 @@ export const ManualChatCompactionRequestSchema = z.strictObject({
 
 export type ManualChatCompactionRequest = z.infer<typeof ManualChatCompactionRequestSchema>
 
+export const RestoreChatContextRequestSchema = ManualChatCompactionRequestSchema.pick({
+  topicId: true,
+  anchorMessageId: true
+})
+export type RestoreChatContextRequest = z.infer<typeof RestoreChatContextRequestSchema>
+
 export const ManualChatCompactionResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('done'), foldedMessages: z.number(), keptMessages: z.number() }),
   z.object({ status: z.literal('skipped') }),

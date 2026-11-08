@@ -26,7 +26,11 @@ import { topicNamingService } from '@main/services/TopicNamingService'
 import { shouldDeferToolOutput } from '@main/utils/messageOutputProjection'
 import { withIdleTimeout } from '@main/utils/withIdleTimeout'
 import { toExecutionFailure } from '@shared/ai/executionFailure'
-import type { ManualChatCompactionRequest, ManualChatCompactionResult } from '@shared/ai/manualChatCompaction'
+import type {
+  ManualChatCompactionRequest,
+  ManualChatCompactionResult,
+  RestoreChatContextRequest
+} from '@shared/ai/manualChatCompaction'
 import type {
   ActiveExecution,
   AiStreamAttachRequest,
@@ -55,7 +59,7 @@ import type {
 import { AiStreamAdmissionError, type LiveExecutionChangeAdmission, type LiveExecutionChangeIntent } from './admission'
 import { buildCompactReplay, mergeDeltaPayload, splitDeltaPayload } from './buildCompactReplay'
 import { dispatchStreamRequest, type MainDispatchRequest } from './context/dispatch'
-import { compactChatHistory } from './context/manualChatCompaction'
+import { compactChatHistory, restoreChatHistory } from './context/manualChatCompaction'
 import { createChatStreamLifecycle } from './lifecycle/ChatStreamLifecycle'
 import { promptStreamLifecycle } from './lifecycle/PromptStreamLifecycle'
 import type { StreamLifecycle } from './lifecycle/StreamLifecycle'
@@ -451,6 +455,17 @@ export class AiStreamManager extends BaseService {
   }
 
   async compactChatContext(input: ManualChatCompactionRequest): Promise<ManualChatCompactionResult> {
+    return this.changeChatContext(input, (signal) => compactChatHistory(input, signal))
+  }
+
+  async restoreChatContext(input: RestoreChatContextRequest): Promise<ManualChatCompactionResult> {
+    return this.changeChatContext(input, (signal) => restoreChatHistory(input, signal))
+  }
+
+  private async changeChatContext(
+    input: RestoreChatContextRequest,
+    run: (signal: AbortSignal) => Promise<ManualChatCompactionResult>
+  ): Promise<ManualChatCompactionResult> {
     await this.reconciled
     if (this.isShuttingDown) return { status: 'blocked', reason: 'paused' }
     if (this.hasUnsettledTopicWork(input.topicId)) return { status: 'blocked', reason: 'busy' }
@@ -462,7 +477,7 @@ export class AiStreamManager extends BaseService {
       }
       const controller = new AbortController()
       this.compactionControllers.set(input.topicId, controller)
-      const pending = compactChatHistory(input, controller.signal)
+      const pending = run(controller.signal)
       this.inFlightCompactions.set(input.topicId, pending)
       try {
         return await pending

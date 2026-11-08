@@ -23,6 +23,7 @@ export function sharedMessageToUIMessage(shared: SharedMessage): CherryUIMessage
       createdAt: shared.createdAt,
       updatedAt: shared.updatedAt,
       hiddenInChat: shared.data.presentation?.hiddenInChat || undefined,
+      compactionSummary: shared.compactionSummary,
       stats: shared.stats ?? undefined,
       ...(shared.stats?.totalTokens ? { totalTokens: shared.stats.totalTokens } : {})
     }

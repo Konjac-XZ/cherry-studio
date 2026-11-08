@@ -227,6 +227,7 @@ const ChatContentInner: FC<InnerProps> = ({
         topic={topic}
         assistant={assistant}
         messages={runtime.messages}
+        compactionBoundary={runtime.compactionBoundary}
         partsByMessageId={runtime.partsByMessageId}
         streamingLayers={runtime.streamingLayers}
         onBindRuntime={runtime.bindMessageListRuntime}

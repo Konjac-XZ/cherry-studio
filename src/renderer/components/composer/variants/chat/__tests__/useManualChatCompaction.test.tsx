@@ -4,10 +4,13 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ComposerToolRuntimeProvider } from '@renderer/components/composer/ComposerToolRuntime'
+import { QuickPanelProvider } from '@renderer/components/QuickPanel'
 import en from '@renderer/i18n/locales/en-us.json'
-import type { Topic } from '@renderer/types/topic'
+import { TopicType, type Topic } from '@renderer/types/topic'
 import { createUniqueModelId } from '@shared/data/types/model'
 
+import { ComposerToolbarShortcuts } from '../../shared/ComposerToolbarShortcuts'
 import { useManualChatCompaction } from '../useManualChatCompaction'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))
@@ -21,13 +24,45 @@ await i18n.init({
 })
 const topic = { id: 'topic', activeNodeId: 'm6' } as Topic
 
-function Harness({ currentTopic = topic, disabled = false }: { currentTopic?: Topic; disabled?: boolean }) {
-  const compact = useManualChatCompaction({ topic: currentTopic, modelId: createUniqueModelId('p', 'm'), disabled })
+function Harness({
+  currentTopic = topic,
+  disabled = false,
+  noModel = false,
+  pinned = false
+}: {
+  currentTopic?: Topic
+  disabled?: boolean
+  noModel?: boolean
+  pinned?: boolean
+}) {
+  const compact = useManualChatCompaction({
+    topic: currentTopic,
+    modelId: noModel ? undefined : createUniqueModelId('p', 'm'),
+    disabled
+  })
   return (
     <>
-      <button type="button" onClick={() => compact.tool.onSelect({})} disabled={compact.tool.disabled === true}>
-        Open compact
-      </button>
+      {pinned ? (
+        <QuickPanelProvider>
+          <ComposerToolRuntimeProvider actions={{ addNewTopic: () => {}, onTextChange: () => {} }}>
+            <ComposerToolbarShortcuts
+              scope={TopicType.Chat}
+              pinnedIds={[compact.tool.id]}
+              customTools={[compact.tool]}
+              isModelUnavailable={noModel}
+              onPinnedIdsChange={() => {}}
+              onResetPinnedIds={() => {}}
+              isDefault
+              customizeOpen={false}
+              onCustomizeOpenChange={() => {}}
+            />
+          </ComposerToolRuntimeProvider>
+        </QuickPanelProvider>
+      ) : (
+        <button type="button" onClick={() => compact.tool.onSelect({})} disabled={compact.tool.disabled === true}>
+          Open compact
+        </button>
+      )}
       {compact.dialog}
     </>
   )
@@ -86,6 +121,42 @@ describe('manual compaction dialog', () => {
     expect(submit).toBeEnabled()
     await user.click(submit)
     expect(request).toHaveBeenCalledWith('ai.chat.compact', expect.objectContaining({ keepMessages: 0 }))
+  })
+
+  it('restores without a model or a valid retention count and refreshes the history', async () => {
+    request.mockResolvedValue({ status: 'done', foldedMessages: 0, keptMessages: 6 })
+    const user = userEvent.setup()
+    render(view({ noModel: true }))
+    await user.click(screen.getByRole('button', { name: 'Open compact' }))
+    await user.clear(screen.getByRole('spinbutton', { name: 'Recent messages to keep' }))
+    expect(screen.getByRole('button', { name: 'Compact' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(request).toHaveBeenCalledWith('ai.chat.restore_context', { topicId: 'topic', anchorMessageId: 'm6' })
+    expect(await screen.findByRole('status')).toHaveTextContent('Original context restored.')
+  })
+
+  it('opens the pinned toolbar entry and restores without a selected model', async () => {
+    request.mockResolvedValue({ status: 'done', foldedMessages: 0, keptMessages: 6 })
+    const user = userEvent.setup()
+    render(view({ noModel: true, pinned: true }))
+    await user.click(screen.getByRole('button', { name: 'Compact context' }))
+    expect(screen.getByRole('dialog')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Compact' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(request).toHaveBeenCalledWith('ai.chat.restore_context', { topicId: 'topic', anchorMessageId: 'm6' })
+    expect(await screen.findByRole('status')).toHaveTextContent('Original context restored.')
+  })
+
+  it('reports restore no-op and errors without presenting a compaction result', async () => {
+    request.mockResolvedValueOnce({ status: 'skipped' }).mockRejectedValueOnce(new Error('Restore failed'))
+    const user = userEvent.setup()
+    render(view())
+    await user.click(screen.getByRole('button', { name: 'Open compact' }))
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('no summaries to restore')
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to restore context')
+    expect(screen.queryByText(/Messages summarized:/)).not.toBeInTheDocument()
   })
 
   it.each([

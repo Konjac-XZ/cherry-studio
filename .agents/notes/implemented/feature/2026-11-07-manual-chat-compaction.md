@@ -43,3 +43,13 @@ Summarization can omit details; original history and existing attachment access 
 - AC6 — MyServer-Windows passes 235 Main, 189 Renderer, and 7 Shared focused tests (431 total), plus full Node/Web type checks. Scoped ESLint/Oxlint/format checks, localization, and the complete documentation gate pass locally.
 - AC7 — Every review round uses a newly created GPT-6 Astra agent. Accepted shutdown, test-type, pairing, and persistence-ownership findings are repaired; independent review records accompany the installer in `REVIEW.md`.
 - AC8 — The signed and signoff-bearing runtime source is packaged on MyServer-Windows as a full global Windows x64 installer (unsigned Authenticode). Workspace and packaged Electron executables pass real SQLite SQL/ABI checks, and packaged runtime resources pass completeness/version checks. The downloaded installer’s exact source revision, byte count, SHA-256, and packaging commands are recorded in `dist/manual-compact-20261107-final/artifact-manifest.json`; the transfer is verified against that manifest.
+
+## Boundary display and restoration extension
+
+The user requests a visible effective compaction boundary with an inspectable summary and a Restore button in the Compact dialog. This extension retains the existing local-workflow waiver, independent downstream files, and thin integration.
+
+Only the deepest effective summary after the current branch's latest clear-context marker is displayed. The divider follows the covered message, outside the reply grid; its information button opens a bounded, scrollable plain-text summary dialog. Old markers and unselected replies do not create duplicate boundaries. Original messages remain expanded and stored.
+
+Restoration uses a separate model-free command to clear every summary and old context-token anchor in the same scope, retaining original messages and automatic compression settings. It is independent of retention count, compression model, and context settings, and reuses existing admission and transaction ownership. A later request can still trigger automatic compression.
+
+Acceptance covers safe summary text, keyboard access, boundary projection and removal, restoration without a model or valid count, original-message and clear-context preservation, and busy/pause admission. The user requires a fresh context-free GPT-6.1 Sol adversarial reviewer each round, followed after Sol approval by fresh independent GPT-6 Astra reviewers; accepted findings are repaired until both stages pass consecutively.

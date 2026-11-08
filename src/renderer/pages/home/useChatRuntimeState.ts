@@ -50,6 +50,7 @@ import {
 import { postProcessAssistantReplyParts } from '@renderer/utils/message/assistantReplyPostProcessing'
 import { mergeMessagesById } from '@renderer/utils/message/mergeMessagesById'
 import { isRenderableConversationMessage } from '@renderer/utils/message/messageProjection'
+import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
 import { translateText, UNKNOWN_LANG_CODE } from '@renderer/utils/translate'
 import type { ActiveExecution, ComposerChatTarget } from '@shared/ai/transport'
 import type { CherryMessagePart, CherryUIMessage, MessageStatus } from '@shared/data/types/message'
@@ -290,9 +291,10 @@ export function useChatRuntimeState({
     }),
     [activeAwaitingInputMessageId, activeNodeId]
   )
+  const visibleHistory = useMemo(() => projectVisibleCompactionBoundary(messages), [messages])
   const displayMessages = useMemo(
-    () => mergeMessagesById(messages.filter(isRenderableConversationMessage), liveAssistants),
-    [messages, liveAssistants]
+    () => mergeMessagesById(visibleHistory.messages, liveAssistants),
+    [visibleHistory, liveAssistants]
   )
 
   // Tool-approval card surface. Awaiting-approval tools render `null` inline
@@ -678,6 +680,7 @@ export function useChatRuntimeState({
 
   return {
     messages: displayMessages,
+    compactionBoundary: visibleHistory.boundary,
     partsByMessageId,
     streamingLayers,
     shouldRenderHomeComposer,
