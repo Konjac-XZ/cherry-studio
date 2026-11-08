@@ -2,17 +2,7 @@ import { RotateCcw, Shrink } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label
-} from '@cherrystudio/ui'
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Input, Label } from '@cherrystudio/ui'
 import { loggerService } from '@logger'
 import type { QuickPanelListItem } from '@renderer/components/QuickPanel'
 import { ipcApi } from '@renderer/ipc'
@@ -156,10 +146,13 @@ export function useManualChatCompaction({
       onOpenChange={(next) => {
         if (!next && !pending) setTarget(null)
       }}>
-      <DialogContent closeLabel={t('common.close')} closeOnOverlayClick={false} showCloseButton={!pending}>
+      <DialogContent
+        aria-describedby={undefined}
+        closeLabel={t('common.close')}
+        closeOnOverlayClick={false}
+        showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>{t('chat.compact.title')}</DialogTitle>
-          <DialogDescription>{t('chat.compact.description')}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -191,7 +184,6 @@ export function useManualChatCompaction({
               {feedback.text}
             </p>
           ) : null}
-          <p className="text-sm text-muted-foreground">{t('chat.compact.restore_hint')}</p>
           <DialogFooter>
             <Button
               type="button"

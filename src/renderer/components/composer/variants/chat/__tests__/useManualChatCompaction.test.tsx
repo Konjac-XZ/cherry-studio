@@ -4,6 +4,8 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.unmock('@cherrystudio/ui')
+
 import { ComposerToolRuntimeProvider } from '@renderer/components/composer/ComposerToolRuntime'
 import { QuickPanelProvider } from '@renderer/components/QuickPanel'
 import en from '@renderer/i18n/locales/en-us.json'
@@ -89,6 +91,9 @@ describe('manual compaction dialog', () => {
     const user = userEvent.setup()
     render(view())
     await user.click(screen.getByRole('button', { name: 'Open compact' }))
+    expect(screen.getByRole('dialog', { name: 'Compact context' })).not.toHaveAccessibleDescription()
+    expect(screen.queryByText(/^Only earlier messages in this branch/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Restore removes summaries from the current context/)).not.toBeInTheDocument()
     const count = screen.getByRole('spinbutton', { name: 'Recent messages to keep' })
     await user.clear(count)
     await user.type(count, '3')
