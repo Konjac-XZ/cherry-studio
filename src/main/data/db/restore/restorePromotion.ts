@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 
 import { application } from '@application'
+import { isCompatibleRestoreChain } from '@data/db/forkRestoreMigrationChain'
 import { loggerService } from '@logger'
 
 import type { AppliedMigration } from './appliedChain'
@@ -277,19 +278,14 @@ async function fingerprintMatches(livePath: string, expected: string): Promise<b
 
 /**
  * The journal chain (work's actual applied sequence) must be a prefix of the
- * app's bundled sequence. Item-wise comparison — tip membership alone cannot
- * catch a fork (A B′ C vs A B C share the tip but B′ never gets applied).
+ * app's bundled sequence or its recognized personal-preview history. Item-wise
+ * comparison catches forks even when their tips match.
  * A strict prefix is VALID: the app being ahead by a patch migration simply
  * means DbService.onInit will migrate the promoted DB forward.
  */
 function chainIsBundledPrefix(chain: readonly AppliedMigration[]): boolean {
   const bundled = readMigrationFiles({ migrationsFolder: application.getPath('app.database.migrations') })
-  if (chain.length > bundled.length) {
-    return false
-  }
-  return chain.every(
-    (item, index) => item.folderMillis === bundled[index].folderMillis && item.hash === bundled[index].hash
-  )
+  return isCompatibleRestoreChain(chain, bundled)
 }
 
 function expire(ctx: PromotionContext, reason: string): void {

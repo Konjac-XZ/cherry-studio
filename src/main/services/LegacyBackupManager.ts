@@ -32,6 +32,7 @@ import StreamZip from 'node-stream-zip'
 import type { CreateDirectoryOptions, FileStat } from 'webdav'
 
 import { application } from '@application'
+import { isCompatibleRestoreChain } from '@data/db/forkRestoreMigrationChain'
 import { loggerService } from '@logger'
 import { WindowType } from '@main/core/window/types'
 import { readAppliedChain } from '@main/data/db/restore/appliedChain'
@@ -1092,12 +1093,7 @@ class BackupManager {
       )
       return true
     }
-    if (chain.length > bundled.length) {
-      return false
-    }
-    return chain.every(
-      (item, index) => item.folderMillis === bundled[index].folderMillis && item.hash === bundled[index].hash
-    )
+    return isCompatibleRestoreChain(chain, bundled)
   }
 
   private async createJournalResource(input: {

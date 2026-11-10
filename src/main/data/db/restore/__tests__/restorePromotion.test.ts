@@ -32,6 +32,8 @@ import {
 } from '@data/db/restore/restorePromotion'
 import { appStateTable } from '@data/db/schemas/appState'
 
+import historicalChain from '../../__tests__/fixtures/personalPreviewMigrationChain.json'
+
 /**
  * Crash matrix for the restore promotion gate.
  *
@@ -448,6 +450,29 @@ describe('runRestorePromotion', () => {
 
     expect(journalState()).toBe('expired')
     expect(readMarker(livePath())).toBe('old')
+  })
+
+  it('promotes a same-version backup carrying supported personal-preview receipts', async () => {
+    makeDb(livePath(), 'old')
+    makeDb(workPath(), 'new')
+    const sqlite = new Database(workPath())
+    try {
+      sqlite.transaction(() => {
+        sqlite.prepare('DELETE FROM __drizzle_migrations').run()
+        const insert = sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+        for (const item of historicalChain) insert.run(item.hash, item.folderMillis)
+      })()
+    } finally {
+      sqlite.close()
+    }
+    writeRestoreJournal(await buildJournal())
+
+    await runRestorePromotion()
+
+    expect(journalState()).toBe('completed')
+    expect(readMarker(livePath())).toBe('new')
+    expect(readMarker(asidePath())).toBe('old')
+    expect(chainOf(livePath())).toEqual(historicalChain)
   })
 
   it('promotes when the journal chain is a strict prefix (app ahead by a patch migration)', async () => {
