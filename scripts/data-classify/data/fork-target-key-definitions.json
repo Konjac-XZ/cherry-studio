@@ -267,6 +267,11 @@
       "description": "Command shortcut: translate.clipboard (unified command system)"
     },
     {
+      "targetKey": "shortcut.assistant.prev",
+      "status": "pending",
+      "description": "Use the existing fork command and persisted assistant.previous shortcut"
+    },
+    {
       "targetKey": "shortcut.assistant.previous",
       "type": "PreferenceTypes.PreferenceShortcutType",
       "defaultValue": {

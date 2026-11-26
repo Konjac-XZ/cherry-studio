@@ -1,9 +1,11 @@
+import 'dayjs/locale/cs'
 import 'dayjs/locale/de'
 import 'dayjs/locale/el'
 import 'dayjs/locale/es'
 import 'dayjs/locale/fr'
 import 'dayjs/locale/it'
 import 'dayjs/locale/ja'
+import 'dayjs/locale/pl'
 import 'dayjs/locale/pt'
 import 'dayjs/locale/ro'
 import 'dayjs/locale/ru'
@@ -28,23 +30,28 @@ const logger = loggerService.withContext('I18N')
 
 type LocaleModule = { default: LocaleCatalog }
 
+const customLocaleLoaders = import.meta.glob<LocaleModule>('./custom-locales/*.json')
+const overrideLoaders = import.meta.glob<LocaleModule>('./custom-locales/overrides/*.json')
+
 const loadComposedLocale = async (
-  upstream: Promise<LocaleModule>,
-  customLocale?: Promise<LocaleModule>,
-  overrides?: Promise<LocaleModule>
+  language: LanguageVarious,
+  upstream: Promise<LocaleModule>
 ): Promise<LocaleCatalog> => {
+  const fileName = language.toLowerCase() + '.json'
+  const customLocale = fileName === 'en-us.json' ? undefined : customLocaleLoaders['./custom-locales/' + fileName]
+  const overrides = overrideLoaders['./custom-locales/overrides/' + fileName]
   const [upstreamModule, customEnglishModule, customLocaleModule, overrideModule] = await Promise.all([
     upstream,
     import('./custom-locales/en-us.json'),
-    customLocale ?? Promise.resolve({ default: {} }),
-    overrides ?? Promise.resolve({ default: {} })
+    customLocale?.(),
+    overrides?.()
   ])
 
   return composeLocale(
     upstreamModule.default,
     customEnglishModule.default,
-    customLocaleModule.default,
-    overrideModule.default
+    customLocaleModule?.default,
+    overrideModule?.default
   )
 }
 
@@ -52,81 +59,24 @@ const loadComposedLocale = async (
 // chunk, so a window entry bundles zero translation JSON up front — i18next pulls
 // the current language (and the en-US fallback) on demand inside initI18n().
 const localeLoaders = {
-  'en-US': () =>
-    loadComposedLocale(import('./locales/en-us.json'), undefined, import('./custom-locales/overrides/en-us.json')),
-  'zh-CN': () =>
-    loadComposedLocale(
-      import('./locales/zh-cn.json'),
-      import('./custom-locales/zh-cn.json'),
-      import('./custom-locales/overrides/zh-cn.json')
-    ),
-  'zh-TW': () =>
-    loadComposedLocale(
-      import('./locales/zh-tw.json'),
-      import('./custom-locales/zh-tw.json'),
-      import('./custom-locales/overrides/zh-tw.json')
-    ),
-  'de-DE': () =>
-    loadComposedLocale(
-      import('./locales/de-de.json'),
-      import('./custom-locales/de-de.json'),
-      import('./custom-locales/overrides/de-de.json')
-    ),
-  'el-GR': () =>
-    loadComposedLocale(
-      import('./locales/el-gr.json'),
-      import('./custom-locales/el-gr.json'),
-      import('./custom-locales/overrides/el-gr.json')
-    ),
-  'es-ES': () =>
-    loadComposedLocale(
-      import('./locales/es-es.json'),
-      import('./custom-locales/es-es.json'),
-      import('./custom-locales/overrides/es-es.json')
-    ),
-  'fr-FR': () =>
-    loadComposedLocale(
-      import('./locales/fr-fr.json'),
-      import('./custom-locales/fr-fr.json'),
-      import('./custom-locales/overrides/fr-fr.json')
-    ),
-  'it-IT': () =>
-    loadComposedLocale(import('./locales/it-it.json'), undefined, import('./custom-locales/overrides/it-it.json')),
-  'th-TH': () =>
-    loadComposedLocale(import('./locales/th-th.json'), undefined, import('./custom-locales/overrides/th-th.json')),
-  'ja-JP': () =>
-    loadComposedLocale(
-      import('./locales/ja-jp.json'),
-      import('./custom-locales/ja-jp.json'),
-      import('./custom-locales/overrides/ja-jp.json')
-    ),
-  'pt-PT': () =>
-    loadComposedLocale(
-      import('./locales/pt-pt.json'),
-      import('./custom-locales/pt-pt.json'),
-      import('./custom-locales/overrides/pt-pt.json')
-    ),
-  'ro-RO': () =>
-    loadComposedLocale(
-      import('./locales/ro-ro.json'),
-      import('./custom-locales/ro-ro.json'),
-      import('./custom-locales/overrides/ro-ro.json')
-    ),
-  'ru-RU': () =>
-    loadComposedLocale(
-      import('./locales/ru-ru.json'),
-      import('./custom-locales/ru-ru.json'),
-      import('./custom-locales/overrides/ru-ru.json')
-    ),
-  'vi-VN': () =>
-    loadComposedLocale(
-      import('./locales/vi-vn.json'),
-      import('./custom-locales/vi-vn.json'),
-      import('./custom-locales/overrides/vi-vn.json')
-    ),
-  'tr-TR': () =>
-    loadComposedLocale(import('./locales/tr-tr.json'), undefined, import('./custom-locales/overrides/tr-tr.json'))
-} satisfies Record<LanguageVarious, () => Promise<unknown>>
+  'en-US': () => import('./locales/en-us.json'),
+  'zh-CN': () => import('./locales/zh-cn.json'),
+  'zh-TW': () => import('./locales/zh-tw.json'),
+  'cs-CZ': () => import('./locales/cs-cz.json'),
+  'de-DE': () => import('./locales/de-de.json'),
+  'el-GR': () => import('./locales/el-gr.json'),
+  'es-ES': () => import('./locales/es-es.json'),
+  'fr-FR': () => import('./locales/fr-fr.json'),
+  'it-IT': () => import('./locales/it-it.json'),
+  'ja-JP': () => import('./locales/ja-jp.json'),
+  'pl-PL': () => import('./locales/pl-pl.json'),
+  'pt-PT': () => import('./locales/pt-pt.json'),
+  'ro-RO': () => import('./locales/ro-ro.json'),
+  'ru-RU': () => import('./locales/ru-ru.json'),
+  'th-TH': () => import('./locales/th-th.json'),
+  'vi-VN': () => import('./locales/vi-vn.json'),
+  'tr-TR': () => import('./locales/tr-tr.json')
+} satisfies Record<LanguageVarious, () => Promise<LocaleModule>>
 
 export const getLanguage = async () => {
   return (await preferenceService.get('app.language')) || navigator.language || defaultLanguage
@@ -143,11 +93,13 @@ const dayjsLocaleMap: Record<string, string> = {
   'ru-RU': 'ru',
   'zh-CN': 'zh-cn',
   'zh-TW': 'zh-tw',
+  'cs-CZ': 'cs',
   'de-DE': 'de',
   'el-GR': 'el',
   'es-ES': 'es',
   'fr-FR': 'fr',
   'it-IT': 'it',
+  'pl-PL': 'pl',
   'pt-PT': 'pt',
   'ro-RO': 'ro',
   'th-TH': 'th',
@@ -170,8 +122,11 @@ const doInit = async (): Promise<void> => {
   await i18n
     .use(
       resourcesToBackend((language: string) => {
-        const loader = localeLoaders[language as LanguageVarious]
-        return loader ? loader() : Promise.reject(new Error(`No locale pack for "${language}"`))
+        const locale = language as LanguageVarious
+        const loader = localeLoaders[locale]
+        return loader
+          ? loadComposedLocale(locale, loader())
+          : Promise.reject(new Error(`No locale pack for "${language}"`))
       })
     )
     .use(initReactI18next)

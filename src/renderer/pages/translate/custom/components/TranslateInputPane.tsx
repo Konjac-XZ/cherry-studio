@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 // Downstream-owned Translate UI implementation.
-import { Button, NormalTooltip, Scrollbar } from '@cherrystudio/ui'
+import { Button, NormalTooltip, ScrollArea } from '@cherrystudio/ui'
 import { useDrag } from '@renderer/hooks/useDrag'
 
 import FloatingActionBar from '../../components/FloatingActionBar'
@@ -94,7 +94,10 @@ const TranslateInputPane = ({
       onDragOver={handleDragOver}
       onDrop={handleDropEvent}>
       <div className="relative min-h-0 flex-1">
-        <Scrollbar ref={ref} onScroll={onScroll} className="h-full overflow-x-hidden">
+        <ScrollArea
+          viewportProps={{ ref, onScroll, className: 'overflow-x-hidden' }}
+          contentProps={{ className: 'h-full' }}
+          className="h-full">
           <textarea
             ref={textareaRef}
             value={text}
@@ -107,7 +110,7 @@ const TranslateInputPane = ({
             placeholder={t('translate.input.placeholder')}
             className="min-h-full w-full resize-none overflow-hidden bg-transparent px-[21px] pt-[15px] pb-[5px] text-base text-foreground leading-relaxed outline-none placeholder:font-normal placeholder:text-muted-foreground"
           />
-        </Scrollbar>
+        </ScrollArea>
         <FloatingActionBar
           actions={[
             {

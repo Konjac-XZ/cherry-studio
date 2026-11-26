@@ -1,6 +1,13 @@
 import { sql } from 'drizzle-orm'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 
+import {
+  RETIRED_FORK_0027,
+  RETIRED_FORK_0030,
+  UPSTREAM_KNOWLEDGE_ORDER_WHEN,
+  UPSTREAM_SKILL_MIRROR_WHEN
+} from './forkRestoreMigrationChain'
+import type { AppliedMigration } from './restore/appliedChain'
 import type { DbType } from './types'
 
 /**
@@ -9,17 +16,13 @@ import type { DbType } from './types'
  * Keep this compatibility policy outside the shared migration runner so the
  * downstream migration history has one explicit ownership boundary.
  */
-const RETIRED_FORK_0027 = {
-  when: 1791617038481,
-  hash: '9a3c610530fd20c74883ae2703ec1970e49f223c00fb7daad2e6fff4ef4a0656'
-}
-const UPSTREAM_KNOWLEDGE_ORDER_WHEN = 1791545804060
-
 export function prepareForkMigrationCompatibility(db: DbType, migrationsFolder: string): void {
-  reconcileFork0027(db, migrationsFolder)
+  if (!hasTable(db, '__drizzle_migrations')) return
+  reconcileSkippedMigration(db, migrationsFolder, RETIRED_FORK_0027, UPSTREAM_KNOWLEDGE_ORDER_WHEN)
+  reconcileSkippedMigration(db, migrationsFolder, RETIRED_FORK_0030, UPSTREAM_SKILL_MIRROR_WHEN)
   // The retired fork journal skipped upstream's paired-device creation.
   // Restore its baseline before the remote-access migration transforms it.
-  if (hasTable(db, '__drizzle_migrations') && hasForkMigration0021(db) && !hasTable(db, 'api_gateway_paired_device')) {
+  if (hasForkMigration0021(db) && !hasTable(db, 'api_gateway_paired_device')) {
     db.run(
       sql.raw(`CREATE TABLE IF NOT EXISTS \`api_gateway_paired_device\` (
       \`id\` text PRIMARY KEY NOT NULL,
@@ -101,22 +104,23 @@ function hasForkMigration0021(db: DbType): boolean {
   return rows.length > 0
 }
 
-function reconcileFork0027(db: DbType, migrationsFolder: string): void {
-  if (!hasTable(db, '__drizzle_migrations')) return
+function reconcileSkippedMigration(
+  db: DbType,
+  migrationsFolder: string,
+  retired: AppliedMigration,
+  skippedWhen: number
+): void {
   const legacy = db.all(
-    sql`SELECT hash FROM __drizzle_migrations WHERE created_at = ${RETIRED_FORK_0027.when}`
+    sql`SELECT hash FROM __drizzle_migrations WHERE created_at = ${retired.folderMillis}`
   ) as Array<{ hash: string }>
   if (legacy.length === 0) return
-  if (legacy.some((row) => row.hash !== RETIRED_FORK_0027.hash)) {
-    throw new Error('Unrecognized fork 0027 migration hash')
+  if (legacy.some((row) => row.hash !== retired.hash)) {
+    throw new Error(`Unrecognized fork migration hash at ${retired.folderMillis}`)
   }
-  const upstream = readMigrationFiles({ migrationsFolder }).find(
-    (migration) => migration.folderMillis === UPSTREAM_KNOWLEDGE_ORDER_WHEN
-  )
+  const upstream = readMigrationFiles({ migrationsFolder }).find((migration) => migration.folderMillis === skippedWhen)
   if (!upstream) return
 
-  // Retire the colliding fork receipt only after its skipped upstream schema is applied.
-  // Keep the schema and journal repair atomic so failed upgrades can retry safely.
+  // Drizzle skips migrations older than the fork receipt. Reconcile before it runs, then retire the old receipt in 0042.
   db.transaction((tx) => {
     const applied = tx.all(
       sql`SELECT hash FROM __drizzle_migrations WHERE created_at = ${upstream.folderMillis}`
@@ -127,10 +131,7 @@ function reconcileFork0027(db: DbType, migrationsFolder: string): void {
         sql`INSERT INTO __drizzle_migrations (hash, created_at) VALUES (${upstream.hash}, ${upstream.folderMillis})`
       )
     } else if (applied.some((row) => row.hash !== upstream.hash)) {
-      throw new Error('Unrecognized knowledge order migration hash')
+      throw new Error(`Unrecognized upstream migration hash at ${skippedWhen}`)
     }
-    tx.run(
-      sql`DELETE FROM __drizzle_migrations WHERE created_at = ${RETIRED_FORK_0027.when} AND hash = ${RETIRED_FORK_0027.hash}`
-    )
   })
 }

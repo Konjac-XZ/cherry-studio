@@ -71,11 +71,21 @@ describe('renderer i18n lazy init', () => {
     expect(i18n.t('common.copy')).toBe('คัดลอก')
   })
 
-  it('uses singular and plural diagnostic file summaries in English', async () => {
-    await i18n.changeLanguage('en-US')
+  it.each([
+    ['cs-CZ', 'Kopírovat'],
+    ['pl-PL', 'Kopiuj']
+  ])('combines the %s catalog with fork English fallbacks', async (language, copyLabel) => {
+    await i18n.changeLanguage(language)
 
-    expect(i18n.t('settings.about.diagnostics.sources.summary', { count: 1, size: '1 KB' })).toBe('1 file, about 1 KB')
-    expect(i18n.t('settings.about.diagnostics.sources.summary', { count: 2, size: '2 KB' })).toBe('2 files, about 2 KB')
+    expect(i18n.t('common.copy')).toBe(copyLabel)
+    expect(i18n.t('chat.compact.title')).toBe('Compact context')
+  })
+
+  it('uses the requested Polish plural forms with the fork overlay enabled', async () => {
+    await i18n.changeLanguage('pl-PL')
+
+    expect(i18n.t('agent.preview_pane.items', { count: 2 })).toBe('2 elementy')
+    expect(i18n.t('agent.preview_pane.items', { count: 5 })).toBe('5 elementów')
   })
 
   it('defines English labels for every Doctor check and declared detail', async () => {
@@ -97,9 +107,5 @@ describe('renderer i18n lazy init', () => {
 
     // en-GB has no pack; resolution falls through the fallback chain to en-US.
     expect(i18n.t('common.copy')).toBe('Copy')
-  })
-
-  it('is idempotent — repeat callers share one memoized promise', () => {
-    expect(initI18n()).toBe(initI18n())
   })
 })

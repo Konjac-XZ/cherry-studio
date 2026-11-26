@@ -14,3 +14,4 @@ translate-docs
 find-simplifications
 cherry-regression-test
 cherry-remote-build
+product-guide

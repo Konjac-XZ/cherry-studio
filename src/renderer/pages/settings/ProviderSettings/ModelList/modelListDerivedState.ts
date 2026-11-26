@@ -48,8 +48,6 @@ export type ModelListDerivedState = {
   hasNoModels: boolean
 }
 
-export const MODEL_COUNT_THRESHOLD = 10
-
 interface GroupModelsOptions {
   preferModelGroup?: boolean
 }

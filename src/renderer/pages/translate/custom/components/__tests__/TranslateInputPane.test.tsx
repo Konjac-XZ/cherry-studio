@@ -29,9 +29,19 @@ vi.mock('@cherrystudio/ui', () => ({
       {children}
     </button>
   ),
-  Scrollbar: ({ children, ref, ...props }: React.ComponentProps<'div'> & { ref?: React.Ref<HTMLDivElement> }) => (
-    <div ref={ref} {...props}>
-      {children}
+  ScrollArea: ({
+    children,
+    contentProps,
+    viewportProps,
+    ...props
+  }: React.ComponentProps<'div'> & {
+    contentProps?: React.ComponentProps<'div'>
+    viewportProps?: React.ComponentProps<'div'>
+  }) => (
+    <div {...props}>
+      <div {...viewportProps}>
+        <div {...contentProps}>{children}</div>
+      </div>
     </div>
   ),
   NormalTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>
@@ -85,7 +95,7 @@ describe('TranslateInputPane', () => {
     const props = baseProps()
     props.text = 'hello'
     render(<TranslateInputPane {...props} />)
-    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox')
     textarea.setSelectionRange(2, 2)
 
     fireEvent.click(screen.getByRole('button', { name: 'translate.paste' }))

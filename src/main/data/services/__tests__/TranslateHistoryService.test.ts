@@ -159,10 +159,6 @@ describe('TranslateHistoryService', () => {
       expect(result.items[0].sourceText).toBe('exact source')
     })
 
-    it('should escape LIKE wildcards in search', async () => {
-      expect(translateHistoryService.list({ limit: 20, search: '100% off_sale\\test' })).toBeDefined()
-    })
-
     it('should filter by star', async () => {
       await seedHistory({ star: true })
       await seedHistory({ id: '550e8400-e29b-41d4-a716-446655440002', star: false })

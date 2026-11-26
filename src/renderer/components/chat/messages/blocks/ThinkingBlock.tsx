@@ -1,12 +1,13 @@
-import { type CSSProperties, memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, memo, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BeatLoader from 'react-spinners/BeatLoader'
 
-import { type MarkdownSource, Scrollbar, Tooltip } from '@cherrystudio/ui'
+import { type MarkdownSource, ScrollArea, Tooltip } from '@cherrystudio/ui'
 import { loggerService } from '@logger'
 import ActionIconButton from '@renderer/components/ActionIconButton'
 import CopyIcon from '@renderer/components/icons/CopyIcon'
 
+import { useMessageDisclosureState } from '../hooks/useMessageDisclosureState'
 import { getDistanceToBottom, getRealBottom } from '../list/scrollGeometry'
 import { VERTICAL_SCROLL_OVERFLOW_TOLERANCE_PX } from '../list/ScrollOwnershipContext'
 import ChatMarkdown from '../markdown/ChatMarkdown'
@@ -18,8 +19,8 @@ import { useScrollAnchor } from './useScrollAnchor'
 
 const THINKING_PREVIEW_MIN_DURATION_MS = 1000
 const logger = loggerService.withContext('ThinkingBlock')
-export const THINKING_CONTENT_PANEL_CLASSNAME =
-  'max-h-[min(32rem,60dvh)] overflow-auto overscroll-contain rounded-xl bg-muted px-4 py-3 text-[13px] leading-5 text-muted-foreground'
+const THINKING_CONTENT_PANEL_CLASSNAME =
+  'mt-1.5 max-h-[min(32rem,60dvh)] overflow-auto rounded-xl bg-muted text-[13px] leading-5 text-muted-foreground'
 
 function getThinkingPreviewKey(preview: string): string {
   return preview
@@ -79,10 +80,14 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
   const { copyText, notifyError } = useMessageListActions()
   const { thoughtAutoCollapse } = useMessageRenderConfig()
   const { t } = useTranslation()
-  const [isExpanded, setIsExpanded] = useState(!thoughtAutoCollapse)
+  const [isExpanded, setIsExpanded] = useMessageDisclosureState(`reasoning:${id}`, !thoughtAutoCollapse)
   const contentId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
   const followingRef = useRef(true)
+  const [previousThoughtAutoCollapse, setPreviousThoughtAutoCollapse] = useMessageDisclosureState(
+    `reasoning-preference:${id}`,
+    thoughtAutoCollapse
+  )
   const hasContent = !!content
 
   useEffect(() => {
@@ -120,8 +125,9 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
   }, [thinkingPreviewScanResult])
 
   useEffect(() => {
-    setIsExpanded(!thoughtAutoCollapse)
-  }, [thoughtAutoCollapse])
+    if (previousThoughtAutoCollapse !== thoughtAutoCollapse) setIsExpanded(!thoughtAutoCollapse)
+    setPreviousThoughtAutoCollapse(thoughtAutoCollapse)
+  }, [previousThoughtAutoCollapse, setIsExpanded, setPreviousThoughtAutoCollapse, thoughtAutoCollapse])
 
   const handleCopy = async () => {
     if (!copyText) return
@@ -188,21 +194,25 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
           }
         />
       </div>
-      <div className="relative mt-1.5" hidden={!isExpanded}>
-        <Scrollbar
-          ref={contentRef}
-          id={contentId}
+      <div className="relative">
+        <ScrollArea
+          viewportProps={{
+            ref: contentRef,
+            id: contentId,
+            className: 'overscroll-contain',
+            onScroll: () => {
+              const panel = contentRef.current
+              if (!panel || !isExpanded || !isStreaming) return
+              followingRef.current = getDistanceToBottom(panel) <= VERTICAL_SCROLL_OVERFLOW_TOLERANCE_PX
+            }
+          }}
           hidden={!isExpanded}
-          autoHideScrollbar={false}
-          className={THINKING_CONTENT_PANEL_CLASSNAME}
-          onScroll={() => {
-            const panel = contentRef.current
-            if (!panel || !isExpanded || !isStreaming) return
-            followingRef.current = getDistanceToBottom(panel) <= VERTICAL_SCROLL_OVERFLOW_TOLERANCE_PX
-          }}>
+          type="auto"
+          contentProps={{ className: 'px-4 py-3' }}
+          className={THINKING_CONTENT_PANEL_CLASSNAME}>
           <ThinkingBlockContent id={id} content={content} isStreaming={isStreaming} />
-        </Scrollbar>
-        {copyText && (
+        </ScrollArea>
+        {isExpanded && copyText && (
           <div className="absolute top-2 right-2 z-10">
             <Tooltip content={t('common.copy')} delay={800}>
               <ActionIconButton

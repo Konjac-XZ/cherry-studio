@@ -2,13 +2,17 @@ import * as z from 'zod'
 
 import type { DirectEndpoint } from '@cherrystudio/remote-protocol'
 import type { RemoteProviderId, WebSearchCapability as SharedWebSearchCapability } from '@cherrystudio/web-search'
+import type { AgentSessionWorkspaceSource } from '@shared/data/api/schemas/agentWorkspaces'
 import type { BootConfigPreferenceKeys } from '@shared/data/bootConfig/bootConfigTypes'
 import type { AgentLanguage } from '@shared/data/types/agentLanguage'
 import type { AssistantSettings } from '@shared/data/types/assistant'
 import type { UniqueModelId } from '@shared/data/types/model'
+import { CodeCli } from '@shared/types/codeCli'
 import type { ShortcutBinding } from '@shared/utils/shortcut'
 
 import type { PreferenceSchemas } from './preferenceSchemas'
+
+export type { ConversationListSort } from '../types/conversationList'
 
 /** DB-backed preferences only (stored in SQLite) */
 export type PreferenceDefaultScopeType = PreferenceSchemas['default']
@@ -40,6 +44,8 @@ export type MenuPresentationMode = 'native' | 'cherry'
 /** Side of a wide Agent file pane that holds the file tree. */
 export type AgentFilePaneTreePosition = 'left' | 'right'
 
+export type AgentDetailsSectionConfig = { id: string; visible: boolean }
+
 export type OnboardingProviderSetupStatus = 'pending' | 'completed' | 'skipped'
 
 export type RetryFallbackModelId = UniqueModelId
@@ -62,6 +68,18 @@ export enum SelectionFilterMode {
   Blacklist = 'blacklist'
 }
 
+export const SELECTION_ACTION_RUNNERS = ['default', 'assistant', 'agent'] as const
+export type SelectionActionRunner = (typeof SELECTION_ACTION_RUNNERS)[number]
+export const SELECTION_ACTION_RUNNER = {
+  DEFAULT: 'default',
+  ASSISTANT: 'assistant',
+  AGENT: 'agent'
+} as const satisfies Record<string, SelectionActionRunner>
+
+/**
+ * Stored shape of a selection action. Readers narrow it through `SelectionActionSchema`
+ * (`@shared/types/selection`), which fixes the fields each built-in and custom action carries.
+ */
 export type SelectionActionItem = {
   id: string
   name: string
@@ -69,8 +87,19 @@ export type SelectionActionItem = {
   isBuiltIn: boolean
   icon?: string
   prompt?: string
+  /** What runs a custom action. `assistantId` and `agentId` keep each runner's last choice. */
+  runner?: SelectionActionRunner
   assistantId?: string
+  /** `ask-agent` without one uses Cherry Assistant (the agent whose `builtin_role` is `assistant`). */
+  agentId?: string
+  /** Missing means the system workspace. */
+  agentWorkspace?: AgentSessionWorkspaceSource
   selectedText?: string
+  /**
+   * Platform identifier of the selection's source application: the executable name on Windows,
+   * the bundle ID on macOS, `WM_CLASS` on X11, and empty on Wayland. Runtime-only like `selectedText`.
+   */
+  programName?: string
   searchEngine?: string
 }
 
@@ -84,6 +113,7 @@ export enum ThemeMode {
 export type LanguageVarious =
   | 'zh-CN'
   | 'zh-TW'
+  | 'cs-CZ'
   | 'de-DE'
   | 'el-GR'
   | 'en-US'
@@ -91,6 +121,7 @@ export type LanguageVarious =
   | 'fr-FR'
   | 'it-IT'
   | 'ja-JP'
+  | 'pl-PL'
   | 'pt-PT'
   | 'ro-RO'
   | 'ru-RU'
@@ -115,10 +146,14 @@ export type TopicTabPosition = 'left' | 'right'
 
 export type AgentSessionDisplayMode = 'time' | 'agent' | 'workdir'
 
+export type BrowserStartPageMode = 'blank' | 'last' | 'custom'
+
 export const SIDEBAR_FAVORITES = [
   'assistants',
   'agents',
+  'scheduled_tasks',
   'paintings',
+  'marketplace',
   'translate',
   'mini_app',
   'knowledge',
@@ -274,6 +309,7 @@ export const WEB_SEARCH_PROVIDER_IDS = [
   'exa',
   'exa-mcp',
   'bocha',
+  'stepfun',
   'querit',
   'fetch',
   'jina',
@@ -285,6 +321,7 @@ export const WEB_SEARCH_PROVIDER_IDS = [
   'deepseek',
   'desearch',
   'searchapi',
+  'serpkite',
   'duckduckgo'
 ] as const satisfies readonly (RemoteProviderId | 'fetch' | 'duckduckgo')[]
 
@@ -346,8 +383,6 @@ export interface WebSearchProvider {
 // ============================================================================
 // CodeCLI Types
 // ============================================================================
-
-import { CodeCli } from '@shared/types/codeCli'
 
 export const CODE_CLI_IDS = Object.values(CodeCli) as unknown as readonly [
   'claude-code',
@@ -440,6 +475,8 @@ export type FileProcessorOptions = {
 export type FileProcessorCapabilityOverride = {
   apiHost?: string
   modelId?: string
+  formulaLevel?: 0 | 1 | 2
+  mergeCrossPageForms?: boolean
 }
 
 export type FileProcessorCapabilityOverrides = Partial<Record<FileProcessorFeature, FileProcessorCapabilityOverride>>
@@ -472,6 +509,8 @@ export type CustomToolDefinition = {
   tool: string
   requestedVersion?: string
 }
+
+export type { SkillSubscriptionSource } from '@shared/types/skillMarketplace'
 
 export type AdvertisedRemoteEndpoint = DirectEndpoint & {
   /** Original validated input for display; transport endpoints omit this field. */

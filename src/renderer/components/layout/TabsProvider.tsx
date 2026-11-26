@@ -1,4 +1,4 @@
-import { isEqual } from 'es-toolkit/compat'
+import { isEqual, isPlainObject } from 'es-toolkit/compat'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +6,7 @@ import { v4 as uuid } from 'uuid'
 
 import { loggerService } from '@logger'
 import { AgentBrowserRuntimeHost } from '@renderer/components/AgentBrowserRuntimeHost'
-import { usePersistCache } from '@renderer/data/hooks/useCache'
+import { usePersistCache, usePersistCacheReader } from '@renderer/data/hooks/useCache'
 import {
   type CloseConversationTabs,
   CloseConversationTabsContext,
@@ -18,9 +18,12 @@ import {
 } from '@renderer/hooks/tab'
 import { useIpcOn } from '@renderer/ipc'
 import { TabLruManager } from '@renderer/services/TabLruManager'
+import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
 import { getDefaultRouteTitle, isPageTitledRoute, isTopLevelRoute } from '@renderer/utils/routeTitle'
 import type { Tab, TabSavedState } from '@shared/data/cache/cacheValueTypes'
-import { deduplicateTabsByPage, isSameTabPage } from '@shared/utils/tabIdentity'
+import { deduplicateTabsByPage, getTabPageIdentity, isSameTabPage } from '@shared/utils/tabIdentity'
+
+import { type PinnedTabFeedbackEpisode, pinnedTabFeedbackService } from './PinnedTabFeedbackService'
 
 const logger = loggerService.withContext('TabsProvider')
 
@@ -60,11 +63,7 @@ const CODE_ROUTE_PATH = '/app/code'
 
 function routePathOfTab(tab: Tab): string | null {
   if (tab.type !== 'route') return null
-  try {
-    return new URL(tab.url, 'https://www.cherry-ai.com').pathname
-  } catch {
-    return null
-  }
+  return parseAppRouteUrl(tab.url)?.pathname ?? null
 }
 
 function isTransientMiniAppTab(tab: Tab): boolean {
@@ -103,6 +102,56 @@ export function migratePinnedTabs(pinnedTabs: Tab[]): { tabs: Tab[]; changed: bo
   return { tabs, changed }
 }
 
+export type PinnedRepairResult = { tabs: Tab[]; changed: boolean }
+
+export function repairPinnedTabs(raw: unknown, normalTabs: readonly Tab[]): PinnedRepairResult {
+  if (raw === undefined) return { tabs: [], changed: false }
+  if (!Array.isArray(raw)) return { tabs: [], changed: true }
+
+  const valid: Tab[] = []
+  for (const entry of raw) {
+    if (!isPlainObject(entry)) continue
+    if (typeof entry.id !== 'string' || !entry.id.trim()) continue
+    if (entry.type !== 'route' && entry.type !== 'webview') continue
+    if (typeof entry.url !== 'string' || !entry.url.trim()) continue
+    try {
+      new URL(entry.url, 'https://cherryai.com')
+    } catch {
+      continue
+    }
+    const tab = { ...entry } as Tab
+    if (typeof tab.title !== 'string') tab.title = getDefaultRouteTitle(tab.url)
+    tab.isPinned = true
+    if ('isDormant' in tab && typeof tab.isDormant !== 'boolean') tab.isDormant = true
+    if (typeof tab.lastAccessTime !== 'number' || !Number.isFinite(tab.lastAccessTime)) delete tab.lastAccessTime
+    if (typeof tab.icon !== 'string') delete tab.icon
+    if ('metadata' in tab && !isPlainObject(tab.metadata)) delete tab.metadata
+    if ('savedState' in tab) {
+      if (tab.savedState === undefined || !isPlainObject(tab.savedState)) delete tab.savedState
+      else if ('scrollPosition' in tab.savedState && !Number.isFinite(tab.savedState.scrollPosition)) {
+        tab.savedState = { ...tab.savedState }
+        delete tab.savedState.scrollPosition
+      }
+    }
+    valid.push(tab)
+  }
+  const seen = new Set(normalTabs.map((tab) => tab.id))
+  const tabs = migratePinnedTabs(valid).tabs.filter((tab) => {
+    if (seen.has(tab.id)) return false
+    seen.add(tab.id)
+    return true
+  })
+  return { tabs, changed: !isEqual(raw, tabs) }
+}
+
+function reconcilePinnedPages(raw: unknown, normalTabs: readonly Tab[], activeTabId: string): PinnedRepairResult {
+  const repair = repairPinnedTabs(raw, normalTabs)
+  const normalPages = new Set(normalTabs.map(getTabPageIdentity))
+  const uniquePins = deduplicateTabsByPage(repair.tabs, activeTabId)
+  const tabs = uniquePins.tabs.filter((tab) => !normalPages.has(getTabPageIdentity(tab)))
+  return { tabs, changed: repair.changed || uniquePins.changed || tabs.length !== uniquePins.tabs.length }
+}
+
 function withLocalizedRouteTitle(tab: Tab): Tab {
   if (tab.type !== 'route') return tab
   // Chat / agent tabs are page-titled — never auto-localize, or the route title clobbers them.
@@ -124,7 +173,7 @@ function isSettingsRouteTab(tab: Tab): boolean {
 
 type InitialSession = { normalTabs: Tab[]; pinnedTabs: Tab[]; activeTabId: string }
 
-function restoreTabs(tabs: Tab[], activeTabId: string): Tab[] {
+function restoreTabs(tabs: readonly Tab[], activeTabId: string): Tab[] {
   return tabs.map((tab) => {
     if (tab.type !== 'route' || !tab.url.startsWith('/app/translate?')) {
       return { ...tab, isDormant: tab.id !== activeTabId }
@@ -163,7 +212,8 @@ function computeInitialSession(params: {
   const restorableNormalTabs = restorableTabs.filter((tab) => !tab.isPinned)
 
   const freshSession: InitialSession = {
-    normalTabs: initialDefaultTab ? [initialDefaultTab] : [],
+    normalTabs:
+      initialDefaultTab && !pinnedTabs.some((tab) => tab.id === initialDefaultTab.id) ? [initialDefaultTab] : [],
     pinnedTabs: [],
     activeTabId: initialDefaultTab?.id ?? ''
   }
@@ -225,7 +275,8 @@ export function TabsProvider({
   // Pinned tabs - persistent storage. The setter natively supports functional
   // updates resolved against the latest persisted value, so callers can use
   // `setPinnedTabs(prev => ...)` directly (no manual ref mirroring needed).
-  const [pinnedTabs, setPinnedTabs] = usePersistCache('ui.tab.pinned_tabs')
+  const [pinnedTabs, persistPinnedTabs] = usePersistCache('ui.tab.pinned_tabs')
+  const readPinnedTabs = usePersistCacheReader('ui.tab.pinned_tabs')
 
   // Whether a tab's `isPinned` should route it into the persistent pinned list. The main
   // window surfaces pinned tabs, so it follows the flag. A detached sub-window passes
@@ -236,13 +287,6 @@ export function TabsProvider({
     (tab: Pick<Tab, 'isPinned'>) => includePinnedTabs && !!tab.isPinned,
     [includePinnedTabs]
   )
-  const restoredPinnedTabs = useMemo(() => pinnedTabs || [], [pinnedTabs])
-  const migratedPinnedTabs = useMemo(() => migratePinnedTabs(restoredPinnedTabs), [restoredPinnedTabs])
-  const availablePinnedTabs = migratedPinnedTabs.tabs
-
-  // Normal tabs + active tab id - persisted so the session is restored on restart (main window
-  // only). These remain the in-memory source of truth; the persist keys are read once for the
-  // initial value and written back via effects below — none of the existing setters change.
   const [persistedNormalTabs, setPersistedNormalTabs] = usePersistCache('ui.tab.normal_tabs')
   const [persistedActiveTabId, setPersistedActiveTabId] = usePersistCache('ui.tab.active_tab_id')
 
@@ -254,12 +298,17 @@ export function TabsProvider({
   // have to be reworked (e.g. re-seed when the hydrated value arrives) before that change lands.
   const initialSessionRef = useRef<InitialSession | null>(null)
   if (!initialSessionRef.current) {
+    const restorableNormals = (persistedNormalTabs ?? []).filter((tab) => !isTransientMiniAppTab(tab))
+    const initialPins =
+      includePinnedTabs && !pinnedTabFeedbackService.episode.closed
+        ? repairPinnedTabs(pinnedTabs, restorableNormals).tabs
+        : []
     initialSessionRef.current = computeInitialSession({
       includePinnedTabs,
       initialDefaultTab,
       // Check the active-pinned tab against the migrated set that actually renders, not the raw
       // persisted pins — a pin dropped/redirected by migratePinnedTabs must not resolve as active.
-      pinnedTabs: availablePinnedTabs,
+      pinnedTabs: initialPins,
       persistedNormalTabs: persistedNormalTabs ?? [],
       persistedActiveTabId: persistedActiveTabId ?? ''
     })
@@ -268,14 +317,49 @@ export function TabsProvider({
   // Normal tabs - in-memory storage, seeded from the restored session
   const [normalTabs, setNormalTabs] = useState<Tab[]>(() => initialSessionRef.current!.normalTabs)
 
-  // Active tab ID - in-memory storage, seeded from the restored session
-  const [activeTabId, setActiveTabIdState] = useState<string>(() => initialSessionRef.current!.activeTabId)
+  const normalTabsRef = useRef(normalTabs)
+  useLayoutEffect(() => {
+    normalTabsRef.current = normalTabs
+  }, [normalTabs])
 
+  const [activeTabId, setActiveTabIdState] = useState<string>(() => initialSessionRef.current!.activeTabId)
   const activeTabIdRef = useRef(activeTabId)
   const setActiveTabId = useCallback((id: string) => {
     activeTabIdRef.current = id
     setActiveTabIdState(id)
   }, [])
+
+  const renderEpisode = pinnedTabFeedbackService.episode
+  const beginPinnedEpisode = useCallback(() => {
+    if (!includePinnedTabs) return
+    if (pinnedTabFeedbackService.episode.closed) persistPinnedTabs([])
+    pinnedTabFeedbackService.begin()
+  }, [includePinnedTabs, persistPinnedTabs])
+  const setPinnedTabs = useCallback(
+    (
+      action: Tab[] | ((prev: readonly Tab[]) => Tab[]),
+      episode: PinnedTabFeedbackEpisode = pinnedTabFeedbackService.episode,
+      survivingNormals = normalTabsRef.current
+    ) => {
+      if (!includePinnedTabs || episode !== pinnedTabFeedbackService.episode || episode.closed) return
+      persistPinnedTabs((raw) => {
+        const repaired = reconcilePinnedPages(raw, survivingNormals, activeTabIdRef.current).tabs
+        const candidate = reconcilePinnedPages(
+          typeof action === 'function' ? action(repaired) : action,
+          survivingNormals,
+          activeTabIdRef.current
+        ).tabs
+        return isEqual(raw, candidate) ? (raw as Tab[]) : candidate
+      })
+    },
+    [includePinnedTabs, persistPinnedTabs]
+  )
+  const pinnedEpisodeClosed = renderEpisode.closed
+  const availablePinnedTabs = useMemo(
+    () =>
+      includePinnedTabs && !pinnedEpisodeClosed ? reconcilePinnedPages(pinnedTabs, normalTabs, activeTabId).tabs : [],
+    [includePinnedTabs, pinnedTabs, normalTabs, activeTabId, pinnedEpisodeClosed]
+  )
 
   // Render the normalized pinned set on the first pass, then commit it to the persistent cache.
   // This avoids mounting background pinned routers before the effect runs while keeping the cache
@@ -284,21 +368,9 @@ export function TabsProvider({
   const pinnedTabsForRender = hasRestoredPinnedTabsRef.current
     ? availablePinnedTabs
     : initialSessionRef.current.pinnedTabs
-  useEffect(() => {
-    if (!includePinnedTabs || hasRestoredPinnedTabsRef.current) return
-
-    hasRestoredPinnedTabsRef.current = true
-    setPinnedTabs(initialSessionRef.current!.pinnedTabs)
-    if (migratedPinnedTabs.changed) {
-      logger.info('Reconciled pinned tabs against removed/relocated routes', {
-        before: restoredPinnedTabs.length,
-        after: initialSessionRef.current!.pinnedTabs.length
-      })
-    }
-  }, [includePinnedTabs, migratedPinnedTabs.changed, restoredPinnedTabs.length, setPinnedTabs])
 
   // Write the session back on every change (main window only). Depends on the in-memory state,
-  // not the persisted value, so there is no feedback loop; the cache's isEqual + 200ms debounce
+  // not the persisted value, so there is no feedback loop; the cache's isEqual + 350ms debounce
   // coalesces redundant writes.
   useEffect(() => {
     if (!includePinnedTabs) return
@@ -341,26 +413,82 @@ export function TabsProvider({
 
   const commitTabs = useCallback(
     (nextTabs: Tab[], primaryId: string) => {
+      if (includePinnedTabs && (primaryId !== activeTabIdRef.current || !isEqual(projectedTabsRef.current, nextTabs))) {
+        beginPinnedEpisode()
+      }
       const prepared = applyTabLimit(nextTabs, primaryId)
       const normal = prepared.filter((tab) => !storesPinned(tab))
+      normalTabsRef.current = normal
       setNormalTabs((prev) => (isEqual(prev, normal) ? prev : normal))
       if (includePinnedTabs) {
         const pinned = prepared.filter(storesPinned)
-        setPinnedTabs((prev) => (isEqual(prev, pinned) ? [...prev] : pinned))
+        setPinnedTabs(() => pinned, undefined, normal)
       }
       setActiveTabId(primaryId)
     },
-    [applyTabLimit, storesPinned, includePinnedTabs, setPinnedTabs, setActiveTabId]
+    [applyTabLimit, storesPinned, includePinnedTabs, setPinnedTabs, setActiveTabId, beginPinnedEpisode]
   )
 
-  // Reconcile external persisted-cache changes through the same route-page budget.
+  // Repair later ingress before LRU preparation; startup dormancy is mount-only.
   useEffect(() => {
+    if (includePinnedTabs && renderEpisode !== pinnedTabFeedbackService.episode) return
+    const restoring = !hasRestoredPinnedTabsRef.current
+    hasRestoredPinnedTabsRef.current = true
+    const activeId = activeTabIdRef.current
     const prepared = applyTabLimit(tabs, activeTabId)
-    if (prepared.every((tab, index) => tab === tabs[index])) return
+    if (includePinnedTabs) {
+      const hibernatedIds = new Set(
+        prepared.filter((tab, index) => tab.isDormant && !tabs[index].isDormant).map((tab) => tab.id)
+      )
+      const preparePins = (latest: readonly Tab[]): Tab[] => {
+        const restored = restoring ? restoreTabs(latest, activeId) : [...latest]
+        const localized = restored.map(withLocalizedRouteTitle)
+        const next = localized.map((tab) =>
+          hibernateTab(tab.id === activeId && tab.isDormant ? { ...tab, isDormant: false } : tab, hibernatedIds)
+        )
+        return next.every((tab, index) => tab === localized[index]) ? restored : next
+      }
+      const observedPinnedTabs = readPinnedTabs()
+      const repair = reconcilePinnedPages(observedPinnedTabs, normalTabsRef.current, activeId)
+      if (!renderEpisode.closed) {
+        const candidate = preparePins(repair.tabs)
+        if (pinnedTabFeedbackService.observe(renderEpisode, observedPinnedTabs, candidate) === 'tripped') {
+          logger.warn('Pinned cache recovery', {
+            key: 'ui.tab.pinned_tabs',
+            reason: 'automatic feedback budget exhausted',
+            count: renderEpisode.revisions
+          })
+        }
+      }
+      if (renderEpisode.closed) {
+        const surviving = normalTabsRef.current.length ? normalTabsRef.current : [createLaunchpadFallbackTab()]
+        const nextActiveId = surviving.some((tab) => tab.id === activeId) ? activeId : surviving[0].id
+        const awake = surviving.map((tab) => (tab.id === nextActiveId ? { ...tab, isDormant: false } : tab))
+        normalTabsRef.current = awake
+        projectedTabsRef.current = awake
+        setNormalTabs((prev) => (isEqual(prev, awake) ? prev : awake))
+        setActiveTabId(nextActiveId)
+        if (!isEqual(pinnedTabs, [])) persistPinnedTabs([])
+        return
+      }
+      if (repair.changed) logger.info('Repaired pinned cache value', { key: 'ui.tab.pinned_tabs' })
+      setPinnedTabs(preparePins, renderEpisode)
+    }
     const changed = prepared.filter((tab, index) => tab !== tabs[index])
     if (changed.some((tab) => !storesPinned(tab))) setNormalTabs(prepared.filter((tab) => !storesPinned(tab)))
-    if (includePinnedTabs && changed.some(storesPinned)) setPinnedTabs(prepared.filter(storesPinned))
-  }, [tabs, activeTabId, applyTabLimit, storesPinned, includePinnedTabs, setPinnedTabs])
+  }, [
+    tabs,
+    pinnedTabs,
+    readPinnedTabs,
+    activeTabId,
+    applyTabLimit,
+    storesPinned,
+    includePinnedTabs,
+    setPinnedTabs,
+    persistPinnedTabs,
+    renderEpisode,
+    setActiveTabId
+  ])
 
   const setActiveTab = useCallback(
     (id: string) => {
@@ -405,11 +533,15 @@ export function TabsProvider({
         }
       }
 
-      projectedTabsRef.current = projectedTabsRef.current.map((t) => (t.id === id ? { ...t, ...updates } : t))
+      const updated = { ...tab, ...updates }
+      if (isEqual(tab, updated)) return
+      const applyUpdate = (tabs: readonly Tab[]) => tabs.map((t) => (t.id === id ? { ...t, ...updates } : t))
+      projectedTabsRef.current = applyUpdate(projectedTabsRef.current)
       if (storesPinned(tab)) {
-        setPinnedTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)))
+        setPinnedTabs(applyUpdate)
       } else {
-        setNormalTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)))
+        normalTabsRef.current = applyUpdate(normalTabsRef.current)
+        setNormalTabs(applyUpdate)
       }
     },
     [commitTabs, setPinnedTabs, storesPinned]
@@ -472,20 +604,13 @@ export function TabsProvider({
 
   const closeTab = useCallback((id: string) => closeTabs([id]), [closeTabs])
 
-  const closeConversationTabsStateRef = useRef({ tabs, activeTabId, closeTabs })
-  useLayoutEffect(() => {
-    closeConversationTabsStateRef.current = { tabs, activeTabId, closeTabs }
-  }, [tabs, activeTabId, closeTabs])
-
-  const closeConversationTabs = useCallback<CloseConversationTabs>((appId, keys) => {
-    const {
-      tabs: latestTabs,
-      activeTabId: latestActiveTabId,
-      closeTabs: closeLatestTabs
-    } = closeConversationTabsStateRef.current
-    const tabIds = findClosableConversationTabIds(latestTabs, latestActiveTabId, appId, keys)
-    if (tabIds.length > 0) closeLatestTabs(tabIds)
-  }, [])
+  const closeConversationTabs = useCallback<CloseConversationTabs>(
+    (appId, keys) => {
+      const tabIds = findClosableConversationTabIds(projectedTabsRef.current, activeTabIdRef.current, appId, keys)
+      if (tabIds.length > 0) closeTabs(tabIds)
+    },
+    [closeTabs]
+  )
 
   /**
    * Open a Tab - reuses existing tab or creates new one
@@ -537,24 +662,23 @@ export function TabsProvider({
     (id: string) => {
       const tab = projectedTabsRef.current.find((t) => t.id === id)
       if (!tab || tab.isPinned || isTransientMiniAppTab(tab)) return
-      const pinnedTab = { ...tab, isPinned: true }
-      projectedTabsRef.current = projectedTabsRef.current.map((candidate) =>
-        candidate.id === id ? pinnedTab : candidate
-      )
-
       if (!includePinnedTabs) {
         updateTab(id, { isPinned: true })
         return
       }
 
+      beginPinnedEpisode()
       // Remove from normalTabs
+      const normal = normalTabsRef.current.filter((t) => t.id !== id)
+      normalTabsRef.current = normal
+      projectedTabsRef.current = projectedTabsRef.current.map((t) => (t.id === id ? { ...t, isPinned: true } : t))
       setNormalTabs((prev) => prev.filter((t) => t.id !== id))
       // Add to pinnedTabs
-      setPinnedTabs((prev) => (prev.some((candidate) => candidate.id === id) ? [...prev] : [...prev, pinnedTab]))
+      setPinnedTabs((prev) => [...prev, { ...tab, isPinned: true }], undefined, normal)
 
       logger.info('Tab pinned', { tabId: id })
     },
-    [setPinnedTabs, includePinnedTabs, updateTab]
+    [setPinnedTabs, includePinnedTabs, updateTab, beginPinnedEpisode]
   )
 
   /**
@@ -564,24 +688,23 @@ export function TabsProvider({
     (id: string) => {
       const tab = projectedTabsRef.current.find((t) => t.id === id)
       if (!tab || !tab.isPinned) return
-      const normalTab = { ...tab, isPinned: false }
-      projectedTabsRef.current = projectedTabsRef.current.map((candidate) =>
-        candidate.id === id ? normalTab : candidate
-      )
-
       if (!includePinnedTabs) {
         updateTab(id, { isPinned: false })
         return
       }
 
+      beginPinnedEpisode()
       // Remove from pinnedTabs
       setPinnedTabs((prev) => prev.filter((t) => t.id !== id))
       // Add to normalTabs
-      setNormalTabs((prev) => (prev.some((candidate) => candidate.id === id) ? prev : [...prev, normalTab]))
+      const normal = [...normalTabsRef.current, { ...tab, isPinned: false }]
+      normalTabsRef.current = normal
+      projectedTabsRef.current = projectedTabsRef.current.map((t) => (t.id === id ? { ...t, isPinned: false } : t))
+      setNormalTabs((prev) => [...prev, { ...tab, isPinned: false }])
 
       logger.info('Tab unpinned', { tabId: id })
     },
-    [setPinnedTabs, includePinnedTabs, updateTab]
+    [setPinnedTabs, includePinnedTabs, updateTab, beginPinnedEpisode]
   )
 
   /**
@@ -589,8 +712,10 @@ export function TabsProvider({
    */
   const reorderTabs = useCallback(
     (type: 'pinned' | 'normal', oldIndex: number, newIndex: number) => {
+      if (type === 'pinned' && !includePinnedTabs) return
       if (oldIndex === newIndex) return
       if (type === 'pinned') {
+        beginPinnedEpisode()
         setPinnedTabs((prev) => {
           const newTabs = [...prev]
           const [removed] = newTabs.splice(oldIndex, 1)
@@ -606,7 +731,7 @@ export function TabsProvider({
         })
       }
     },
-    [setPinnedTabs]
+    [setPinnedTabs, includePinnedTabs, beginPinnedEpisode]
   )
 
   // This fork keeps application pages globally singleton. Retain the context method for
@@ -627,7 +752,7 @@ export function TabsProvider({
   // Listen for tab attach requests (from Main Process)
   useIpcOn('tab.attached', (tabData) => attachTab(tabData))
 
-  useConversationNavigationOwner({ tabs, openTab, setActiveTab })
+  useConversationNavigationOwner({ tabs, activeTabId, openTab, setActiveTab })
 
   /**
    * Get the currently active tab

@@ -1,14 +1,15 @@
-import { Check, Copy, NotebookPen, Volume2 } from 'lucide-react'
+import { Check, Copy, Image, NotebookPen, Volume2 } from 'lucide-react'
 import type { Ref } from 'react'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button, Scrollbar } from '@cherrystudio/ui'
+import { Button, ScrollArea } from '@cherrystudio/ui'
 import { AppMarkdown } from '@renderer/components/markdown'
 import { readTextAloud } from '@renderer/services/voice'
 import { copySelectionAsSemanticHtml } from '@renderer/utils/selectionClipboard'
 
 import IconButton from './IconButton'
+import { useCopyTranslationImage } from './useCopyTranslationImage'
 
 type Props = {
   ref?: Ref<HTMLDivElement>
@@ -32,6 +33,11 @@ const TranslateOutputPane = ({
   onScroll
 }: Props) => {
   const { t } = useTranslation()
+  const { captureRef, copyingImage, copyImage } = useCopyTranslationImage(
+    translatedContent,
+    translating,
+    enableMarkdown ? 'markdown' : 'text'
+  )
   const readButtonRef = useRef<HTMLButtonElement>(null)
   const currentResultRef = useRef({ translatedContent, translating })
   currentResultRef.current = { translatedContent, translating }
@@ -47,12 +53,13 @@ const TranslateOutputPane = ({
 
   return (
     <div data-ui="translate.output" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <Scrollbar
-        ref={ref}
-        onScroll={onScroll}
-        className="selectable min-h-0 flex-1 overflow-x-hidden p-4 pr-12 text-base leading-relaxed">
+      <ScrollArea
+        viewportProps={{ ref: ref, onScroll: onScroll, className: 'overflow-x-hidden' }}
+        className="selectable min-h-0 flex-1 text-base leading-relaxed">
         <div
-          className="flex min-h-full flex-col"
+          ref={captureRef}
+          data-ui="translate.output-content"
+          className="flex min-h-full flex-col p-4 pr-12 text-foreground"
           onCopy={(event) => copySelectionAsSemanticHtml(event, !enableMarkdown)}>
           {translating && !translatedContent ? (
             <div className="flex items-center gap-2 text-muted-foreground">
@@ -67,7 +74,7 @@ const TranslateOutputPane = ({
             )
           ) : null}
         </div>
-      </Scrollbar>
+      </ScrollArea>
       <div className="absolute top-4 right-3 flex">
         <IconButton size="sm" onClick={onCopy} disabled={!translatedContent} aria-label={t('common.copy')}>
           {copied ? <Check size={14} className="text-foreground" /> : <Copy size={14} />}
@@ -82,7 +89,7 @@ const TranslateOutputPane = ({
           size="icon-sm"
           aria-label={t('chat.message.read_aloud.label')}
           disabled={translating || !translatedContent.trim()}
-          className="ml-auto"
+          className="ml-auto text-muted-foreground"
           onClick={() => {
             playbackRef.current?.abort()
             const controller = new AbortController()
@@ -102,6 +109,15 @@ const TranslateOutputPane = ({
           }}>
           <Volume2 className="size-4" />
         </Button>
+        <IconButton
+          size="sm"
+          onClick={() => void copyImage()}
+          disabled={translating || !translatedContent.trim() || copyingImage}
+          aria-label={t('preview.copy.image')}
+          aria-busy={copyingImage}
+          className="ml-1">
+          <Image size={14} />
+        </IconButton>
         <IconButton
           size="sm"
           onClick={onExportToNotes}

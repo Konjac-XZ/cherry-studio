@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +7,9 @@ import type * as CherryStudioUi from '@cherrystudio/ui'
 import TranslateOutputPane from '../TranslateOutputPane'
 
 const mocks = vi.hoisted(() => ({
+  captureImage: vi.fn(),
   codeViewer: vi.fn(),
+  copyImage: vi.fn(),
   t: vi.fn((key: string) => key)
 }))
 
@@ -24,7 +26,8 @@ vi.mock('@renderer/utils/style', () => ({
 }))
 
 vi.mock('@renderer/hooks/useCodeStyle', () => ({
-  useCmTheme: () => 'light'
+  useCmTheme: () => 'light',
+  useCodeStyle: () => ({ isCodeThemeDark: false })
 }))
 
 vi.mock('@renderer/components/CodeViewer', () => ({
@@ -32,6 +35,14 @@ vi.mock('@renderer/components/CodeViewer', () => ({
     mocks.codeViewer(props)
     return <pre data-wrapped={props.wrapped}>{props.value}</pre>
   }
+}))
+
+vi.mock('@renderer/services/ExportService', () => ({
+  exportService: { captureScrollableAsDataUrl: mocks.captureImage }
+}))
+
+vi.mock('@renderer/utils/image', () => ({
+  copyImageToClipboard: mocks.copyImage
 }))
 
 vi.mock('@cherrystudio/ui', async (importOriginal) => importOriginal<typeof CherryStudioUi>())
@@ -61,6 +72,25 @@ describe('TranslateOutputPane', () => {
     expect(screen.getByText('partial output')).toBeInTheDocument()
     expect(screen.getByText('2 translate.counter.words / 7 translate.counter.tokens')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'common.copy' })).toBeEnabled()
+  })
+
+  it('copies the completed formatted translation as an image without the pane controls', async () => {
+    const imageData = 'data:image/png;base64,translation'
+    mocks.captureImage.mockResolvedValue(imageData)
+    mocks.copyImage.mockResolvedValue(undefined)
+    const props = { ...baseProps(), translatedContent: '## Formatted translation', enableMarkdown: true }
+    const { rerender } = render(<TranslateOutputPane {...props} translating />)
+    expect(screen.getByRole('button', { name: 'preview.copy.image' })).toBeDisabled()
+
+    rerender(<TranslateOutputPane {...props} />)
+    const copyImage = screen.getByRole('button', { name: 'preview.copy.image' })
+    fireEvent.click(copyImage)
+
+    await waitFor(() => expect(mocks.copyImage).toHaveBeenCalledWith(imageData))
+    const [captureRef, backdropToken] = mocks.captureImage.mock.calls[0]
+    expect(backdropToken).toBe('--card')
+    expect(captureRef.current).toContainElement(screen.getByRole('heading', { name: 'Formatted translation' }))
+    expect(captureRef.current).not.toContainElement(copyImage)
   })
 
   it('shows the processing indicator while waiting for output', () => {

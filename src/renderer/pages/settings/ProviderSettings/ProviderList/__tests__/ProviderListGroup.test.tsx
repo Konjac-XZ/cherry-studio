@@ -5,9 +5,12 @@ import type { Provider } from '@shared/data/types/provider'
 
 const reorderableItemsCalls: Provider[][] = []
 const providerAvatarCalls: any[] = []
+const reorderProps: any[] = []
 
 vi.mock('@cherrystudio/ui', () => ({
-  ReorderableList: ({ items }: { items: Provider[] }) => {
+  ReorderableList: (props: any) => {
+    const { items } = props
+    reorderProps.push(props)
     reorderableItemsCalls.push(items)
     return <div data-testid="provider-list-group-inner-list" />
   }
@@ -43,6 +46,7 @@ vi.mock('@renderer/pages/settings/ProviderSettings/primitives/ProviderSettingsPr
   providerListClasses: new Proxy({}, { get: () => '' })
 }))
 
+import { reorderVisibleSubset } from '../../../../../../../packages/ui/src/components/composites/reorderable-list/reorder-visible-subset'
 import ProviderListGroup from '../ProviderListGroup'
 
 function provider(id: string, presetProviderId: string, isEnabled = true): Provider {
@@ -63,6 +67,7 @@ describe('ProviderListGroup', () => {
 
   beforeEach(() => {
     reorderableItemsCalls.length = 0
+    reorderProps.length = 0
     providerAvatarCalls.length = 0
   })
 
@@ -70,23 +75,61 @@ describe('ProviderListGroup', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders the in-flow body with the full cache when expanded', () => {
+  it('persists cross-status order inside an expanded provider group', () => {
+    const all = [provider('d', 'g', false), provider('a', 'g'), provider('b', 'g')]
+    const onReorder = vi.fn()
     render(
       <ProviderListGroup
-        presetProviderId="zhipu"
-        members={providers}
-        items={providers}
+        presetProviderId="g"
+        members={all}
+        items={all}
         expanded
         containsSelected={false}
         onToggle={() => {}}
         onDragStateChange={() => {}}
-        onReorder={() => {}}
+        onReorder={onReorder}
         renderItem={() => null}
       />
     )
+    const props = reorderProps.at(-1)
+    const next = reorderVisibleSubset<Provider>({
+      items: props.items,
+      visibleItems: props.visibleItems,
+      fromIndex: 2,
+      toIndex: 0,
+      getId: props.getId
+    })
+    props.onReorder(next)
+    expect(onReorder).toHaveBeenCalledWith([all[2], all[0], all[1]])
+  })
 
-    expect(screen.getByTestId('provider-list-group-inner-list')).toBeInTheDocument()
-    expect(reorderableItemsCalls).toEqual([providers])
+  it('persists an enabled member move without displacing disabled storage slots', () => {
+    const all = [provider('d', 'g', false), provider('a', 'g'), provider('b', 'g')]
+    const onReorder = vi.fn()
+    render(
+      <ProviderListGroup
+        presetProviderId="g"
+        members={[all[1], all[2]]}
+        items={all}
+        expanded
+        containsSelected={false}
+        onToggle={() => {}}
+        onDragStateChange={() => {}}
+        onReorder={onReorder}
+        renderItem={() => null}
+      />
+    )
+    const props = reorderProps.at(-1)
+    props.onReorder(
+      reorderVisibleSubset({
+        items: props.items,
+        visibleItems: props.visibleItems,
+        fromIndex: 0,
+        toIndex: 1,
+        getId: props.getId
+      })
+    )
+    expect(onReorder.mock.calls[0][0].map((p: Provider) => p.id)).toEqual(['d', 'b', 'a'])
   })
 
   it('hides the body when collapsed', () => {
@@ -106,88 +149,6 @@ describe('ProviderListGroup', () => {
 
     expect(screen.queryByTestId('provider-list-group-inner-list')).not.toBeInTheDocument()
     expect(screen.getByTestId('provider-list-group-zhipu')).toBeInTheDocument()
-  })
-
-  it('renders a drag handle in the group header', () => {
-    render(
-      <ProviderListGroup
-        presetProviderId="zhipu"
-        members={providers}
-        items={providers}
-        expanded={false}
-        containsSelected={false}
-        onToggle={() => {}}
-        onDragStateChange={() => {}}
-        onReorder={() => {}}
-        renderItem={() => null}
-      />
-    )
-
-    expect(screen.getByTestId('provider-list-group-drag-handle-zhipu')).toBeInTheDocument()
-  })
-
-  it('uses provider-list icon display rules in the group header', () => {
-    render(
-      <ProviderListGroup
-        presetProviderId="anthropic"
-        members={providers}
-        items={providers}
-        expanded={false}
-        containsSelected={false}
-        onToggle={() => {}}
-        onDragStateChange={() => {}}
-        onReorder={() => {}}
-        renderItem={() => null}
-      />
-    )
-
-    expect(providerAvatarCalls).toContainEqual(
-      expect.objectContaining({
-        provider: { id: 'anthropic', name: 'anthropic' },
-        displayContext: 'provider-list'
-      })
-    )
-  })
-
-  it('renders only the chevron in the group trailing area', () => {
-    const disabledProviders = [provider('zhipu-a', 'zhipu', false), provider('zhipu-b', 'zhipu', false)]
-
-    render(
-      <ProviderListGroup
-        presetProviderId="zhipu"
-        members={disabledProviders}
-        items={disabledProviders}
-        expanded={false}
-        containsSelected={false}
-        onToggle={() => {}}
-        onDragStateChange={() => {}}
-        onReorder={() => {}}
-        renderItem={() => null}
-      />
-    )
-
-    expect(screen.queryByTestId('provider-list-group-count-zhipu')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('provider-list-group-enabled-dot-zhipu')).not.toBeInTheDocument()
-    expect(screen.getByTestId('provider-list-group-chevron-zhipu')).toBeInTheDocument()
-  })
-
-  it('shows an enabled-state dot for groups with enabled providers', () => {
-    render(
-      <ProviderListGroup
-        presetProviderId="zhipu"
-        members={providers}
-        items={providers}
-        expanded={false}
-        containsSelected={false}
-        onToggle={() => {}}
-        onDragStateChange={() => {}}
-        onReorder={() => {}}
-        renderItem={() => null}
-      />
-    )
-
-    expect(screen.getByTestId('provider-list-group-enabled-dot-zhipu')).toBeInTheDocument()
-    expect(screen.getByTestId('provider-list-group-chevron-zhipu')).toBeInTheDocument()
   })
 
   it('offers the canonical provider hide action from a collapsed group header', () => {

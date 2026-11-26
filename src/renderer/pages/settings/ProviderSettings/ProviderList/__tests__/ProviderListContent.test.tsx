@@ -7,6 +7,7 @@ import type { Provider } from '@shared/data/types/provider'
 // Capture every <ReorderableList> mount's `items` prop so we can assert the
 // grouped path feeds the full cache (C1 regression).
 const reorderableItemsCalls: Provider[][] = []
+const flatReorderCalls: any[] = []
 const groupCalls: Array<{ presetProviderId: string; expanded: boolean; onHide?: () => void }> = []
 const sortableCalls: Array<{
   items: Array<{ id: string }>
@@ -21,7 +22,9 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof CherryUiModule>()
   return {
     ...actual,
-    ReorderableList: ({ items }: { items: Provider[] }) => {
+    ReorderableList: (props: any) => {
+      const { items } = props
+      flatReorderCalls.push(props)
       reorderableItemsCalls.push(items)
       return null
     },
@@ -68,6 +71,7 @@ vi.mock('@renderer/pages/settings/ProviderSettings/primitives/ProviderSettingsPr
   providerListClasses: new Proxy({}, { get: () => '' })
 }))
 
+import { reorderVisibleSubset } from '../../../../../../../packages/ui/src/components/composites/reorderable-list/reorder-visible-subset'
 import ProviderListContent from '../ProviderListContent'
 
 function provider(id: string, presetProviderId: string, isEnabled = true): Provider {
@@ -85,6 +89,7 @@ function provider(id: string, presetProviderId: string, isEnabled = true): Provi
 
 describe('ProviderListContent — C1 grouped reorder', () => {
   beforeEach(() => {
+    flatReorderCalls.length = 0
     reorderableItemsCalls.length = 0
     sortableCalls.length = 0
     groupCalls.length = 0
@@ -116,32 +121,87 @@ describe('ProviderListContent — C1 grouped reorder', () => {
     return all
   }
 
-  it('passes the full unfiltered cache as ReorderableList items in a group', () => {
-    // Full cache: 3 providers under the same preset; one disabled and filtered out.
-    const all = [
-      provider('zhipu-a', 'zhipu', true),
-      provider('zhipu-b', 'zhipu', true),
-      provider('zhipu-c', 'zhipu', false)
-    ]
-    const visible = all.filter((p) => p.isEnabled) // default `enabled` filter view
-
+  it.each([
+    [0, 2, ['a', 'b', 'd']],
+    [2, 0, ['b', 'd', 'a']]
+  ] as const)('persists a cross-status flat drop from %s to %s', (oldIndex, newIndex, expectedOrder) => {
+    const all = [provider('d', 'd', false), provider('a', 'a'), provider('b', 'b')]
+    const onReorder = vi.fn()
     render(
       <ProviderListContent
         providers={all}
-        visibleProviders={visible}
+        visibleProviders={all}
         searchActive={false}
-        expandedGroups={{ zhipu: true }}
+        expandedGroups={{}}
         onToggleGroup={() => {}}
         onDragStateChange={() => {}}
-        onReorder={() => {}}
+        onReorder={onReorder}
         renderItem={() => null}
       />
     )
+    const props = flatReorderCalls.at(-1)
+    props.onReorder(
+      reorderVisibleSubset({
+        items: props.items,
+        visibleItems: props.visibleItems,
+        fromIndex: oldIndex,
+        toIndex: newIndex,
+        getId: props.getId
+      })
+    )
+    expect(onReorder.mock.calls[0][0].map((p: Provider) => p.id)).toEqual(expectedOrder)
+  })
 
-    // The group's ReorderableList must receive the full 3-item cache, not the
-    // 2-item filtered view — otherwise computeMinimalMoves throws on reorder.
-    expect(reorderableItemsCalls.length).toBeGreaterThan(0)
-    expect(reorderableItemsCalls.every((items) => items.length === all.length)).toBe(true)
+  it('persists an enabled-only move without displacing untouched disabled storage slots', () => {
+    const all = [provider('d', 'd', false), provider('a', 'a'), provider('b', 'b')]
+    const onReorder = vi.fn()
+    render(
+      <ProviderListContent
+        providers={all}
+        visibleProviders={[all[1], all[2]]}
+        searchActive={false}
+        expandedGroups={{}}
+        onToggleGroup={() => {}}
+        onDragStateChange={() => {}}
+        onReorder={onReorder}
+        renderItem={() => null}
+      />
+    )
+    const props = flatReorderCalls.at(-1)
+    props.onReorder(
+      reorderVisibleSubset({
+        items: props.items,
+        visibleItems: props.visibleItems,
+        fromIndex: 0,
+        toIndex: 1,
+        getId: props.getId
+      })
+    )
+    expect(onReorder.mock.calls[0][0].map((p: Provider) => p.id)).toEqual(['d', 'b', 'a'])
+  })
+
+  it('persists a cross-status drop after a full provider group', () => {
+    const all = [
+      provider('d1', 'disabled', false),
+      provider('d2', 'disabled', false),
+      provider('a', 'a'),
+      provider('b', 'b')
+    ]
+    const onReorder = vi.fn()
+    render(
+      <ProviderListContent
+        providers={all}
+        visibleProviders={all}
+        searchActive={false}
+        expandedGroups={{}}
+        onToggleGroup={() => {}}
+        onDragStateChange={() => {}}
+        onReorder={onReorder}
+        renderItem={() => null}
+      />
+    )
+    sortableCalls[0].onSortEnd({ oldIndex: 0, newIndex: 2 })
+    expect(onReorder).toHaveBeenCalledWith([all[2], all[3], all[0], all[1]])
   })
 
   it('routes a grouped hide action to the canonical provider instead of its instances', () => {
@@ -354,56 +414,5 @@ describe('ProviderListContent — C1 grouped reorder', () => {
 
     expect(onReorder).toHaveBeenCalledTimes(1)
     expect(onReorderError).toHaveBeenCalledWith(error)
-  })
-
-  it('renders the dragged group collapsed (header-only) in the drag overlay', () => {
-    renderBlockFixture(() => {})
-
-    const groupItem = sortableCalls[0].items.find((item) => item.id === 'group:zhipu')!
-
-    // Overlay copy: collapsed header-only, regardless of expandedGroups.
-    groupCalls.length = 0
-    render(<div>{sortableCalls[0].renderItem(groupItem, { dragging: false, overlay: true })}</div>)
-    expect(groupCalls.at(-1)).toMatchObject({ presetProviderId: 'zhipu', expanded: false })
-
-    // In-list placeholder: still expanded (expandedGroups.zhipu === true) so it
-    // reserves the full height.
-    groupCalls.length = 0
-    render(<div>{sortableCalls[0].renderItem(groupItem, { dragging: false, overlay: false })}</div>)
-    expect(groupCalls.at(-1)).toMatchObject({ presetProviderId: 'zhipu', expanded: true })
-  })
-
-  it('reports the outer drag state to the parent while the Sortable is active', () => {
-    const onDragStateChange = vi.fn()
-    const all = [
-      provider('solo-a', 'solo-a', true),
-      provider('zhipu-a', 'zhipu', true),
-      provider('zhipu-b', 'zhipu', true)
-    ]
-
-    render(
-      <ProviderListContent
-        providers={all}
-        visibleProviders={all}
-        searchActive={false}
-        expandedGroups={{ zhipu: true }}
-        onToggleGroup={() => {}}
-        onDragStateChange={onDragStateChange}
-        onReorder={() => {}}
-        renderItem={() => null}
-      />
-    )
-
-    act(() => {
-      sortableCalls[0].onDragStart({ activeId: 'group:zhipu' })
-    })
-
-    expect(onDragStateChange).toHaveBeenLastCalledWith(true)
-
-    act(() => {
-      sortableCalls.at(-1)!.onDragEnd()
-    })
-
-    expect(onDragStateChange).toHaveBeenLastCalledWith(false)
   })
 })

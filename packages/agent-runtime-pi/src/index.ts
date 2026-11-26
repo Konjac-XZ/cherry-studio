@@ -1,9 +1,10 @@
-export type { PiRuntime, PiRuntimeOptions, PiSessionOptions } from './runtime'
-export { createPiRuntime } from './runtime'
-export type {
-  AgentRuntimeModel,
-  AgentRuntimeSession,
-  AgentRuntimeSessionOptions,
-  AgentRuntimeSettings
-} from './session'
-export { createAgentRuntimeSession } from './session'
+export type { AgentRuntimeEvent, CompactionReason } from './sessionEvents'
+export {
+  createPiRuntime,
+  type PiRuntime,
+  type PiRuntimeOptions,
+  type PiRuntimeBehavior,
+  type PiSessionOptions,
+  type PiThreadHandle
+} from './runtime'
+export type { PiObservation } from './runtimeProjection'

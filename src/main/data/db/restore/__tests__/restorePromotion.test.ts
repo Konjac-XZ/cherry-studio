@@ -13,12 +13,14 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { resolveMigrationsPath } from '@test-helpers/db/internal/migrationsPath'
+import { copyMigrationPrefix, resolveMigrationsPath } from '@test-helpers/db/internal/migrationsPath'
 import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { applyMigrations } from '@data/db/applyMigrations'
+import { RETIRED_FORK_0030, UPSTREAM_SKILL_MIRROR_WHEN } from '@data/db/forkRestoreMigrationChain'
 import { readAppliedChain } from '@data/db/restore/appliedChain'
 import { hashDbFile } from '@data/db/restore/hashDbFile'
 import type * as RestoreJournalModule from '@data/db/restore/restoreJournal'
@@ -38,7 +40,7 @@ import historicalChain from '../../__tests__/fixtures/personalPreviewMigrationCh
  * Crash matrix for the restore promotion gate.
  *
  * Strategy: fake userData via a shadowed `@application.getPath` (mirrors
- * v2MigrationGate.test.ts), everything else REAL — real SQLite files built by
+ * legacyUpgradeGate.test.ts), everything else REAL — real SQLite files built by
  * the production applyMigrations, real renames on a real temp FS. Each case
  * ends in one of exactly two states: the old database is intact and live, or
  * the new database is complete and live. No third state may exist.
@@ -132,12 +134,12 @@ const stagingDir = () => join(userData, 'restore-staging', RID)
 const journalPath = () => join(dataDir(), 'restore-journal.json')
 
 /** Create a migrated, sealed (cleanly closed ⇒ no -wal) DB with a marker row. */
-function makeDb(dbPath: string, which: 'old' | 'new'): void {
+function makeDb(dbPath: string, which: 'old' | 'new', migrationsPath = resolveMigrationsPath()): void {
   mkdirSync(dirname(dbPath), { recursive: true })
   const sqlite = new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   const db = drizzle({ client: sqlite, casing: 'snake_case' })
-  applyMigrations(db, resolveMigrationsPath())
+  applyMigrations(db, migrationsPath)
   db.insert(appStateTable).values({ key: MARKER_KEY, value: { which } }).run()
   sqlite.close()
 }
@@ -473,6 +475,108 @@ describe('runRestorePromotion', () => {
     expect(readMarker(livePath())).toBe('new')
     expect(readMarker(asidePath())).toBe('old')
     expect(chainOf(livePath())).toEqual(historicalChain)
+  })
+
+  it.each([
+    ['released fork', '0030_skill_mirror_export'],
+    ['upstream v2.2.3', '0042_fork-translation-glossary']
+  ])('promotes and upgrades a populated %s backup', async (release, beforeTag) => {
+    const fromFork = release === 'released fork'
+    const migrationsPath = resolveMigrationsPath()
+    const backupMigrations = copyMigrationPrefix(join(userData, 'backup-migrations'), beforeTag)
+    makeDb(livePath(), 'old')
+    makeDb(workPath(), 'new', backupMigrations)
+
+    const work = new Database(workPath())
+    try {
+      work.exec(`INSERT INTO agent_global_skill (id, name, folder_name, source, content_hash, created_at, updated_at)
+        VALUES ('skill', 'Saved skill', 'saved-skill', 'local', 'hash', 1000, 2000)`)
+      work.exec(`INSERT INTO translate_history (id, source_text, target_text, created_at, updated_at)
+        VALUES ('history', 'source', 'target', 1000, 2000)`)
+      if (fromFork) {
+        work.exec(readFileSync(join(migrationsPath, '0030_fork-translation-glossary.sql'), 'utf8'))
+        work
+          .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+          .run(RETIRED_FORK_0030.hash, RETIRED_FORK_0030.folderMillis)
+        work.exec("UPDATE translate_history SET model_id = 'provider::model', cache_key = 'cache'")
+        work.exec(`INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+          VALUES ('provider', 'Provider', 'a0', 1000, 1000)`)
+        work.exec(`INSERT INTO user_model
+          (id, provider_id, model_id, name, capabilities, supports_streaming, \`group\`, order_key, created_at, updated_at)
+          VALUES ('provider::model', 'provider', 'model', 'Model', '[]', 1, 'provider', 'a0', 1000, 1000)`)
+        work.exec(`INSERT INTO translate_language (lang_code, value, emoji, created_at, updated_at)
+          VALUES ('zh-CN', 'Chinese', 'flag', 1000, 2000)`)
+        work.exec(`INSERT INTO translate_glossary
+          (id, source_phrase, target_phrase, target_language, enabled, created_at, updated_at)
+          VALUES ('term', 'source', 'target', 'zh-CN', 0, 1000, 2000)`)
+      } else {
+        work.exec(`DROP INDEX translate_history_model_id_idx;
+          DROP INDEX translate_history_cache_key_idx;
+          ALTER TABLE translate_history DROP COLUMN model_id;
+          ALTER TABLE translate_history DROP COLUMN cache_key;`)
+      }
+    } finally {
+      work.close()
+    }
+    const backupChain = chainOf(workPath())
+    writeRestoreJournal(await buildJournal())
+
+    await runRestorePromotion()
+
+    expect(journalState()).toBe('completed')
+    expect(chainOf(livePath())).toEqual(backupChain)
+    expect(readMarker(asidePath())).toBe('old')
+    expect(readMarker(livePath())).toBe('new')
+
+    const live = new Database(livePath())
+    try {
+      live.pragma('foreign_keys = ON')
+      const db = drizzle({ client: live, casing: 'snake_case' })
+      const bundledChain = readMigrationFiles({ migrationsFolder: migrationsPath }).map(({ folderMillis, hash }) => ({
+        folderMillis,
+        hash
+      }))
+      if (fromFork) {
+        const broken = copyMigrationPrefix(join(userData, 'broken-migrations'), '0042_fork-translation-glossary')
+        const lastSql = '0042_fork-translation-glossary.sql'
+        copyFileSync(join(migrationsPath, 'meta/_journal.json'), join(broken, 'meta/_journal.json'))
+        writeFileSync(
+          join(broken, lastSql),
+          readFileSync(join(migrationsPath, lastSql), 'utf8') + '\n--> statement-breakpoint\nINVALID SQL'
+        )
+        expect(() => applyMigrations(db, broken)).toThrow()
+        expect(readAppliedChain(live)).toEqual([
+          ...backupChain.slice(0, -1),
+          bundledChain.find((migration) => migration.folderMillis === UPSTREAM_SKILL_MIRROR_WHEN),
+          RETIRED_FORK_0030
+        ])
+        expect(live.pragma('foreign_keys', { simple: true })).toBe(1)
+      }
+      applyMigrations(db, migrationsPath)
+      applyMigrations(db, migrationsPath)
+      expect(readAppliedChain(live)).toEqual(bundledChain)
+      expect(live.prepare('SELECT name, mirror_enabled FROM agent_global_skill').all()).toEqual([
+        { name: 'Saved skill', mirror_enabled: 1 }
+      ])
+      expect(live.prepare('SELECT source_text, target_text, model_id, cache_key FROM translate_history').all()).toEqual(
+        [
+          {
+            source_text: 'source',
+            target_text: 'target',
+            model_id: fromFork ? 'provider::model' : null,
+            cache_key: fromFork ? 'cache' : null
+          }
+        ]
+      )
+      expect(live.prepare('SELECT source_phrase, target_phrase, enabled FROM translate_glossary').all()).toEqual(
+        fromFork ? [{ source_phrase: 'source', target_phrase: 'target', enabled: 0 }] : []
+      )
+      expect(live.prepare('SELECT `group` FROM user_model').all()).toEqual(fromFork ? [{ group: 'provider' }] : [])
+      expect(live.pragma('foreign_key_check')).toEqual([])
+      expect(live.pragma('integrity_check', { simple: true })).toBe('ok')
+    } finally {
+      live.close()
+    }
   })
 
   it('promotes when the journal chain is a strict prefix (app ahead by a patch migration)', async () => {

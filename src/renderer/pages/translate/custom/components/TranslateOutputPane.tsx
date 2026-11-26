@@ -1,12 +1,12 @@
 import '@cherrystudio/ui/components/composites/markdown/styles'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Image } from 'lucide-react'
 import { type JSX, type Ref, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Components, ExtraProps } from 'streamdown'
 import { useIsCodeFenceIncomplete } from 'streamdown'
 
 // Downstream-owned Translate UI implementation.
-import { defaultMarkdownPlugins, Scrollbar, StreamingMarkdown, withMath } from '@cherrystudio/ui'
+import { defaultMarkdownPlugins, ScrollArea, StreamingMarkdown, withMath } from '@cherrystudio/ui'
 import { CodeBlockView } from '@renderer/components/CodeBlockView/CodeBlockView'
 import { getNodeText } from '@renderer/utils/reactNodeText'
 import { remarkLatexMath } from '@renderer/utils/remarkLatexMath'
@@ -15,6 +15,7 @@ import { getJsonStructureForDisplay, type JsonStructureCopySeparator } from '@re
 
 import FloatingActionBar from '../../components/FloatingActionBar'
 import JsonStructureView from '../../components/JsonStructureView'
+import { useCopyTranslationImage } from '../../components/useCopyTranslationImage'
 
 const markdownPlugins = { ...defaultMarkdownPlugins, math: withMath({ singleDollar: true }) }
 const remarkPlugins = [remarkLatexMath]
@@ -79,18 +80,26 @@ const TranslateOutputPane = ({
     () => getJsonStructureForDisplay(translatedContent, enableJsonStructure, translating),
     [enableJsonStructure, translatedContent, translating]
   )
+  const contentKind = jsonStructure ? 'json' : enableMarkdown ? 'markdown' : 'text'
+  const { captureRef, copyingImage, copyImage } = useCopyTranslationImage(
+    translatedContent,
+    translating,
+    contentKind,
+    fontSize
+  )
 
   return (
     <div
       data-ui="translate.output"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-muted/30">
-      <Scrollbar
-        ref={ref}
-        onScroll={onScroll}
-        style={{ fontSize }}
-        className="selectable min-h-0 flex-1 overflow-x-auto pt-[15px] pr-[21px] pb-[15px] pl-[21px] text-base leading-relaxed">
+      <ScrollArea
+        orientation="both"
+        viewportProps={{ ref, onScroll, style: { fontSize }, className: 'selectable overflow-x-auto' }}
+        className="min-h-0 flex-1 text-base leading-relaxed">
         <div
-          className="flex min-h-full flex-col"
+          ref={captureRef}
+          data-ui="translate.output-content"
+          className="flex min-h-full flex-col px-[21px] py-[15px] text-foreground"
           onCopy={jsonStructure ? undefined : (event) => copySelectionAsSemanticHtml(event, !enableMarkdown)}>
           {translating && !translatedContent ? (
             <div className="flex items-center gap-2 text-muted-foreground">
@@ -121,7 +130,7 @@ const TranslateOutputPane = ({
             <div className="select-none text-muted-foreground">{t('translate.output.placeholder')}</div>
           )}
         </div>
-      </Scrollbar>
+      </ScrollArea>
       <div className="flex shrink-0 items-center justify-end px-3 pt-1 pb-2">
         <span className="text-foreground-tertiary text-xs tabular-nums">
           {wordCount} {t('translate.counter.words')} / {tokenCount} {t('translate.counter.tokens')}
@@ -135,6 +144,13 @@ const TranslateOutputPane = ({
             onClick: onCopy,
             disabled: !translatedContent,
             icon: copied ? <Check size={14} className="text-foreground" /> : <Copy size={14} />
+          },
+          {
+            key: 'copy-image',
+            label: t('preview.copy.image'),
+            onClick: () => void copyImage(),
+            disabled: translating || !translatedContent.trim() || copyingImage,
+            icon: <Image size={14} />
           }
         ]}
       />

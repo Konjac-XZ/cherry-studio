@@ -2,16 +2,11 @@ import { CircleCheck, CircleStop, CircleX, Clock3, Loader2 } from 'lucide-react'
 import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { formatDateTime } from '@renderer/utils/time'
 import type { TaskRunSummary } from '@shared/data/api/schemas/agents'
 
 export function formatTaskCardTime(value: string) {
-  return new Date(value).toLocaleString(undefined, {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  })
+  return formatDateTime(value)
 }
 
 export const TaskRunSummaryLine: FC<{ summary: TaskRunSummary }> = ({ summary }) => {
