@@ -45,27 +45,32 @@ function verifyWorkspaceBetterSqlite3(env) {
 }
 
 function verifyPackagedBetterSqlite3(env) {
-  const distDir = path.resolve(__dirname, '..', 'dist')
-  const packagedExecutable = path.join(distDir, 'win-unpacked', 'Cherry Studio.exe')
-  const nativeModule = path.join(
-    distDir,
-    'win-unpacked',
-    'resources',
-    'app.asar.unpacked',
-    'node_modules',
-    'better-sqlite3',
-    'build',
-    'Release',
-    'better_sqlite3.node'
-  )
+  const unpackedDir = path.resolve(__dirname, '..', 'dist', 'win-unpacked')
+  const packagedExecutable = path.join(unpackedDir, 'Cherry Studio.exe')
+  const archivePath = path.join(unpackedDir, 'resources', 'app.asar')
 
-  if (!fs.existsSync(packagedExecutable) || !fs.existsSync(nativeModule)) {
-    throw new Error(`Cannot verify packaged better-sqlite3: ${packagedExecutable} or ${nativeModule} is missing`)
+  if (!fs.existsSync(packagedExecutable) || !fs.existsSync(archivePath)) {
+    throw new Error(`Cannot verify packaged better-sqlite3: ${packagedExecutable} or ${archivePath} is missing`)
   }
 
   const script = `
     try {
-      require(${JSON.stringify(nativeModule)})
+      const path = require('node:path')
+      const archivePath = ${JSON.stringify(archivePath)}
+      const requireFromApp = require('node:module').createRequire(path.join(archivePath, 'package.json'))
+      const entry = requireFromApp.resolve('better-sqlite3')
+      if (!entry.startsWith(archivePath + path.sep)) {
+        throw new Error('better-sqlite3 resolved outside the packaged app: ' + entry)
+      }
+      const Database = requireFromApp('better-sqlite3')
+      const database = new Database(':memory:')
+      try {
+        if (database.prepare('SELECT 42 AS value').get().value !== 42) {
+          throw new Error('Packaged SQLite returned an unexpected query result')
+        }
+      } finally {
+        database.close()
+      }
       console.log('[build:win:x64:test] Packaged better-sqlite3 ABI verification passed')
     } catch (error) {
       console.error(error)
