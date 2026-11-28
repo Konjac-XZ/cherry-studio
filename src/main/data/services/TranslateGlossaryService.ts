@@ -1,7 +1,7 @@
 import { and, desc, eq, ne, type SQL, sql } from 'drizzle-orm'
 
 import { application } from '@application'
-import { translateGlossaryTable } from '@data/db/schemas/translateGlossary'
+import { translateGlossaryTable } from '@data/db/fork/translateGlossary'
 import { loggerService } from '@logger'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
 import type {

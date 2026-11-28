@@ -47,6 +47,16 @@ export interface PersistenceListenerOptions {
   onPersistFailed: (error: SerializedError) => void
 }
 
+export function prepareTerminalMessage(
+  message: CherryUIMessage,
+  status: 'success' | 'paused' | 'error'
+): CherryUIMessage {
+  return {
+    ...message,
+    parts: finalizeInterruptedParts(dropEmptyContentParts(stripTransientStatusParts(message.parts)), status)
+  }
+}
+
 export class PersistenceListener implements StreamListener {
   readonly id: string
   readonly terminalPhase = 'persistence' as const
@@ -115,10 +125,7 @@ export class PersistenceListener implements StreamListener {
     }
 
     const finalMessageForPersistence = finalMessage
-      ? (this.opts.prepareMessage?.(finalMessage, status) ?? {
-          ...finalMessage,
-          parts: finalizeInterruptedParts(dropEmptyContentParts(stripTransientStatusParts(finalMessage.parts)), status)
-        })
+      ? (this.opts.prepareMessage?.(finalMessage, status) ?? prepareTerminalMessage(finalMessage, status))
       : finalMessage
     const contextTokens = finalMessageForPersistence?.metadata?.stats?.contextTokens
     result.finalMessage = finalMessageForPersistence

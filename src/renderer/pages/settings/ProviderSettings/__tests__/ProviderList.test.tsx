@@ -410,6 +410,19 @@ describe('ProviderList', () => {
     expect(scrollIntoViewMock).toHaveBeenCalledTimes(1)
   })
 
+  it('uses persisted manual order across enabled statuses in the all view', () => {
+    useProvidersMock.mockReturnValue({
+      providers: [{ ...providers[0], isEnabled: false }, providers[1]]
+    })
+    render(<ProviderList onSelectProvider={vi.fn()} />)
+
+    const listedProviders = screen.getAllByTestId(/^provider-list-item-/)
+    expect(listedProviders.map((item) => item.getAttribute('data-testid'))).toEqual([
+      'provider-list-item-openai',
+      'provider-list-item-anthropic'
+    ])
+  })
+
   it('restores the provider filter after leaving and returning to the page', () => {
     const first = render(<ProviderList selectedProviderId="openai" onSelectProvider={vi.fn()} />)
 

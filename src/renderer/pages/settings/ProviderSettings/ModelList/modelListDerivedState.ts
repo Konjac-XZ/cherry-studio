@@ -1,10 +1,6 @@
-import { sortBy } from 'es-toolkit/compat'
-
 import type { Model } from '@shared/data/types/model'
-import { ENDPOINT_TYPE, parseUniqueModelId } from '@shared/data/types/model'
+import { ENDPOINT_TYPE } from '@shared/data/types/model'
 import {
-  deriveModelGroupName,
-  groupModelsByLayout,
   isEmbeddingModel,
   isGenerateAudioModel,
   isGenerateImageModel,
@@ -14,10 +10,7 @@ import {
   isSpeechToTextModel
 } from '@shared/utils/model'
 
-import { normalizeModelGroupName } from './grouping'
 import { filterProviderSettingModelsByKeywords, getDuplicateProviderSettingModelNames } from './utils'
-
-export type ModelGroups = Record<string, Model[]>
 
 // The manage/pull drawer filters by model TYPE (primary purpose), not by the
 // overlapping capability flags. Order mirrors the drawer's tab row.
@@ -48,81 +41,12 @@ export type ModelListDerivedState = {
   hasNoModels: boolean
 }
 
-interface GroupModelsOptions {
-  preferModelGroup?: boolean
-}
-
 type CalculateModelListDerivedStateInput = {
   models: Model[]
   searchText: string
   selectedFilter: ModelListFilter
   failedModelIds: ReadonlySet<string>
 }
-
-function getModelIdGroupName(model: Model): string | undefined {
-  const modelId = model.apiModelId ?? parseUniqueModelId(model.id).modelId
-  return deriveModelGroupName(modelId)
-}
-
-/**
- * Groups in an explicit order: first appearance in `models`, or alphabetical
- * when `preserveGroupOrder` is false.
- *
- * This is the order-preserving view, and a `ModelGroups` record cannot carry
- * that order. JavaScript enumerates integer-like keys in ascending numeric
- * order ahead of insertion order, so a group named `2` always surfaces before
- * `10` no matter which order the models were in. Group names come from
- * `model.group`, which is free text, so `10` and `2` are names a user can
- * genuinely create. Callers that render an ordered list must read this rather
- * than `Object.keys(groupModels(...))`.
- */
-export const groupModelEntries = (
-  models: Model[],
-  preserveGroupOrder = false,
-  options: GroupModelsOptions = {}
-): Array<[string, Model[]]> => {
-  if (!options.preferModelGroup) {
-    return groupModelsByLayout(models).map(({ groupName, models: groupedModels }) => [groupName, groupedModels])
-  }
-
-  const grouped = new Map<string, Model[]>()
-  for (const model of models) {
-    const inferredGroup = getModelIdGroupName(model)
-    const storedGroup = model.group?.trim()
-    const hasLegacyProviderGroup =
-      inferredGroup !== undefined &&
-      storedGroup !== model.providerId &&
-      storedGroup?.toLowerCase() === model.providerId.toLowerCase()
-    const shouldPreferStoredGroup = options.preferModelGroup && !hasLegacyProviderGroup
-    const preferredGroup = shouldPreferStoredGroup ? model.group : inferredGroup
-    const fallbackGroup = shouldPreferStoredGroup ? inferredGroup : model.group
-    const groupName = normalizeModelGroupName(preferredGroup, fallbackGroup ?? model.providerId)
-    const bucket = grouped.get(groupName)
-    if (bucket) {
-      bucket.push(model)
-    } else {
-      grouped.set(groupName, [model])
-    }
-  }
-
-  const entries = Array.from(grouped.entries())
-  return preserveGroupOrder ? entries : sortBy(entries, [0])
-}
-
-/**
- * The same grouping as a plain record, for callers that only look a group up by
- * name or count its members. Consumers that render an ordered list need
- * {@link groupModelEntries} instead.
- */
-export const groupModels = (
-  models: Model[],
-  preserveGroupOrder = false,
-  options: GroupModelsOptions = {}
-): ModelGroups =>
-  groupModelEntries(models, preserveGroupOrder, options).reduce((acc, [key, value]) => {
-    acc[key] = value
-    return acc
-  }, {} as ModelGroups)
 
 // Text-to-speech is the only audio-output sub-kind we can single out from
 // generic audio generation today (the `AUDIO_GENERATION` capability backs
@@ -165,11 +89,6 @@ export const applyModelFilters = (
   }
 
   return searchedModels.filter((model) => matchesCapabilityFilter(model, selectedCapabilityFilter))
-}
-
-export const countModelsInGroups = (groups: ModelGroups | ReadonlyArray<readonly [string, Model[]]>): number => {
-  const buckets = Array.isArray(groups) ? groups.map(([, models]) => models) : Object.values(groups)
-  return buckets.reduce((acc, group) => acc + group.length, 0)
 }
 
 export const getCapabilityModelCounts = (models: Model[]): ModelListCapabilityCounts => {

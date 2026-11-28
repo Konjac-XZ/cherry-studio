@@ -3,9 +3,8 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { describe, expect, it } from 'vitest'
 
-import { remarkLatexMath } from '@renderer/utils/remarkLatexMath'
-
-import { classifyHtmlArtifactSource, remarkHtmlArtifact } from '../remarkHtmlArtifact'
+import { classifyHtmlArtifactSource, remarkHtmlArtifact } from '@shared/utils/remarkHtmlArtifact'
+import { remarkLatexMath } from '@shared/utils/remarkLatexMath'
 
 function parse(source: string, withLatexMath = false): Root {
   const processor = withLatexMath

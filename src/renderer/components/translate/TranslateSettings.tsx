@@ -1,7 +1,7 @@
 import { MergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { EditorView, placeholder } from '@codemirror/view'
-import { ArrowLeft, ArrowLeftRight, ChevronDown, PenLine, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ChevronDown, Globe2, PenLine, Plus, Settings2, X } from 'lucide-react'
 import type { FC, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -481,6 +481,7 @@ const TranslateModelSettings: FC<{
     <PageSidePanelSection title={t('translate.settings.group_model')} className={className}>
       <div className="flex flex-col gap-4">
         {fields.map((field) => {
+          const followsGlobal = field.followsGlobal
           const selectedModel = field.value ? modelsById.get(field.value as UniqueModelId) : undefined
           const displayModel = field.followsGlobal?.value
             ? globalModelId
@@ -512,14 +513,40 @@ const TranslateModelSettings: FC<{
                     field.key
                   )
                 }}
-                fixedTopOption={
-                  field.followsGlobal
-                    ? {
-                        label: t('translate.settings.follow_global_models'),
-                        selected: field.followsGlobal.value,
-                        onSelect: () =>
-                          void safePersist(field.followsGlobal!.setter(true), `${field.key} follows global`)
-                      }
+                renderBeforeList={
+                  followsGlobal
+                    ? (close) => (
+                        <div className="h-9 pt-1">
+                          <button
+                            type="button"
+                            aria-pressed={followsGlobal.value}
+                            onClick={() => {
+                              void safePersist(followsGlobal.setter(true), `${field.key} follows global`)
+                              close()
+                            }}
+                            className={cn(
+                              'relative flex h-8 w-full items-center gap-1 rounded-[10px] py-1 pr-0.5 pl-2 text-left text-xs transition-colors',
+                              followsGlobal.value
+                                ? 'bg-accent/70 text-accent-foreground'
+                                : 'text-foreground hover:bg-accent/60'
+                            )}>
+                            {followsGlobal.value ? (
+                              <span
+                                aria-hidden="true"
+                                className="-translate-y-1/2 absolute top-1/2 left-0 block h-[60%] w-0.75 rounded-full bg-primary"
+                              />
+                            ) : null}
+                            <span className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-muted/40">
+                                <Globe2 className="size-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-left">
+                                {t('translate.settings.follow_global_models')}
+                              </span>
+                            </span>
+                          </button>
+                        </div>
+                      )
                     : undefined
                 }
                 filter={(model) => !isNonChatModel(model)}

@@ -12,6 +12,7 @@ import {
   CloseConversationTabsContext,
   findClosableConversationTabIds,
   type OpenTabOptions,
+  resolveTabOpen,
   TabsContext,
   type TabsContextValue,
   useConversationNavigationOwner
@@ -617,25 +618,14 @@ export function TabsProvider({
    */
   const openTab = useCallback(
     (url: string, options: OpenTabOptions = {}) => {
-      const { title, type = 'route', id, icon, metadata, isPinned, position } = options
-
-      const existingPage = projectedTabsRef.current.find((tab) => isSameTabPage(tab, { type, url }))
-      const existingTab = existingPage ?? (id ? projectedTabsRef.current.find((tab) => tab.id === id) : undefined)
-      if (existingTab) {
-        updateTab(existingTab.id, {
-          url,
-          ...((title !== undefined || !existingPage) && { title: title ?? getDefaultRouteTitle(url) }),
-          ...(('icon' in options || !existingPage) && { icon }),
-          metadata: existingPage
-            ? metadata === undefined
-              ? existingTab.metadata
-              : { ...existingTab.metadata, ...metadata }
-            : metadata
-        })
-        setActiveTab(existingTab.id)
-        return existingTab.id
+      const existing = resolveTabOpen(projectedTabsRef.current, url, options)
+      if (existing) {
+        updateTab(existing.id, existing.updates)
+        setActiveTab(existing.id)
+        return existing.id
       }
 
+      const { title, type = 'route', id, icon, metadata, isPinned, position } = options
       const newTab: Tab = {
         id: id || uuid(),
         type,
@@ -734,11 +724,6 @@ export function TabsProvider({
     [setPinnedTabs, includePinnedTabs, beginPinnedEpisode]
   )
 
-  // This fork keeps application pages globally singleton. Retain the context method for
-  // upstream compatibility and legacy detached-window reattachment, but never create a
-  // second window from a tab action.
-  const detachTab: TabsContextValue['detachTab'] = useCallback(() => {}, [])
-
   /**
    * Attach a tab from detached window
    */
@@ -779,9 +764,6 @@ export function TabsProvider({
     // Pin operations
     pinTab,
     unpinTab,
-
-    // Detach
-    detachTab,
 
     // Attach
     attachTab,

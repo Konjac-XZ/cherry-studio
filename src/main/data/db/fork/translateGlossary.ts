@@ -1,7 +1,7 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
-import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers'
-import { translateLanguageTable } from './translateLanguage'
+import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from '../schemas/_columnHelpers'
+import { translateLanguageTable } from '../schemas/translateLanguage'
 
 /**
  * User glossary entries used to constrain translation terminology.

@@ -52,8 +52,8 @@ export interface TabsContextValue {
   // Drag and drop
   reorderTabs: (type: 'pinned' | 'normal', oldIndex: number, newIndex: number) => void
 
-  // Detach
-  detachTab: (tabId: string, activateId?: string) => void
+  // Only available when the provider supports creating a window from an existing tab.
+  detachTab?: (tabId: string, activateId?: string) => void
 
   // Attach (from detached window)
   attachTab: (tabData: Tab) => void

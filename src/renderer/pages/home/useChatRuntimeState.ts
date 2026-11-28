@@ -46,9 +46,9 @@ import {
   isHighestPriorityAssistantReply,
   shouldHideOriginatingUserMessage
 } from '@renderer/utils/message/assistantReplyAutomation'
-import { postProcessAssistantReplyParts } from '@renderer/utils/message/assistantReplyPostProcessing'
 import { mergeMessagesById } from '@renderer/utils/message/mergeMessagesById'
 import { isRenderableConversationMessage } from '@renderer/utils/message/messageProjection'
+import { getTextFromParts, hasTranslationParts } from '@renderer/utils/message/partsHelpers'
 import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
 import { translateText, UNKNOWN_LANG_CODE } from '@renderer/utils/translate'
 import type { ActiveExecution, ComposerChatTarget } from '@shared/ai/transport'
@@ -494,12 +494,7 @@ export function useChatRuntimeState({
             ? getAssistantRepliesForUser(mergeMessagesById(persistedMessages, [persistedMessage]), userMessageId)
             : []
           const settings = assistantRef.current?.settings
-          const assistantReplyAutomationEnabled = Boolean(
-            settings?.autoCopy ||
-            settings?.autoTranslate ||
-            settings?.zhCnMarkdownSmartQuotes ||
-            settings?.zhMarkdownTextSpacing
-          )
+          const assistantReplyAutomationEnabled = settings?.autoCopy || settings?.autoTranslate
 
           if (
             !isError &&
@@ -509,18 +504,8 @@ export function useChatRuntimeState({
             isHighestPriorityAssistantReply(persistedMessage, siblingReplies, assistantRef.current?.settings)
           ) {
             const persisted = await dataApiService.get(`/messages/${message.id}`)
-            const processed = postProcessAssistantReplyParts(persisted.data.parts ?? message.parts, {
-              zhCnMarkdownSmartQuotes: settings?.zhCnMarkdownSmartQuotes,
-              zhMarkdownTextSpacing: settings?.zhMarkdownTextSpacing
-            })
-            if (processed.changed) {
-              await dataApiService.patch(`/messages/${message.id}`, {
-                body: { data: { ...persisted.data, parts: processed.parts } }
-              })
-              didMutateMessages = true
-            }
-
-            const text = removeTrailingDoubleSpaces(processed.text.trimStart())
+            const parts = persisted.data.parts ?? message.parts
+            const text = removeTrailingDoubleSpaces(getTextFromParts(parts).trimStart())
             if (text && settings?.autoCopy) {
               try {
                 await navigator.clipboard.writeText(text)
@@ -533,7 +518,7 @@ export function useChatRuntimeState({
             }
 
             const targetLanguage = nativeLanguageRef.current
-            const hasTranslation = processed.parts.some((part) => part.type === 'data-translation')
+            const hasTranslation = hasTranslationParts(parts)
             if (
               text &&
               settings?.autoTranslate &&

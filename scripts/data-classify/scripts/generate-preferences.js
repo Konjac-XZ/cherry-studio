@@ -2,12 +2,14 @@
 
 const fs = require('fs')
 const path = require('path')
+const { isDeepStrictEqual } = require('node:util')
 const { mergeForkClassification, mergeForkDefinitions } = require('./lib/merge-fork-data')
 
 class PreferencesGenerator {
   constructor() {
     this.dataDir = path.resolve(__dirname, '../data')
     this.targetFile = path.resolve(__dirname, '../../../src/shared/data/preference/preferenceSchemas.ts')
+    this.forkTargetFile = path.join(path.dirname(this.targetFile), 'forkPreferenceSchemas.ts')
     this.classificationFile = path.join(this.dataDir, 'classification.json')
     this.forkClassificationFile = path.join(this.dataDir, 'fork-classification.json')
     this.targetKeyDefinitionsFile = path.join(this.dataDir, 'target-key-definitions.json')
@@ -17,43 +19,51 @@ class PreferencesGenerator {
   generate() {
     console.log('开始生成 preferences.ts...')
 
-    // 读取分类数据
-    const classification = this.loadClassification()
+    const upstream = this.readPreferences(false)
+    const effective = this.readPreferences(true)
+    const upstreamByKey = new Map(upstream.map((item) => [item.targetKey, item]))
+    const effectiveKeys = new Set(effective.map((item) => item.targetKey))
+    const overrides = effective.filter((item) => {
+      const baseline = upstreamByKey.get(item.targetKey)
+      return baseline?.type !== item.type || !isDeepStrictEqual(baseline?.defaultValue, item.defaultValue)
+    })
+    const excludedKeys = upstream
+      .map((item) => item.targetKey)
+      .filter((key) => !effectiveKeys.has(key))
+      .sort()
 
-    // 提取preferences相关数据
-    const classificationData = this.extractPreferencesData(classification)
-
-    // 读取target-key-definitions.json（复杂映射的target key定义）
-    const targetKeyDefinitions = this.loadTargetKeyDefinitions()
-
-    // 合并数据：target-key-definitions 覆盖 classification
-    const preferencesData = this.mergeDataSources(classificationData, targetKeyDefinitions)
-
-    // 构建类型结构
-    const typeStructure = this.buildTypeStructure(preferencesData)
-
-    // 生成TypeScript代码
-    const content = this.generateTypeScriptCode(typeStructure, preferencesData)
-
-    // 写入文件
-    this.writePreferencesFile(content)
+    const existingUpstream = fs.existsSync(this.targetFile) ? fs.readFileSync(this.targetFile, 'utf8') : ''
+    const upstreamTimestamp = existingUpstream.match(/^ \* Generated at: (.+)$/m)?.[1]
+    const upstreamContent = this.generateTypeScriptCode(this.buildTypeStructure(upstream), upstream, upstreamTimestamp)
+    const forkStructure = this.buildTypeStructure(overrides)
+    forkStructure.default ??= {}
+    const forkContent = this.generateTypeScriptCode(forkStructure, overrides, undefined, excludedKeys)
+    this.writePreferencesFile(this.targetFile, upstreamContent)
+    this.writePreferencesFile(this.forkTargetFile, forkContent)
 
     console.log('preferences.ts 生成完成！')
-    this.printSummary(preferencesData)
+    this.printSummary(effective)
+  }
+
+  readPreferences(includeFork) {
+    return this.mergeDataSources(
+      this.extractPreferencesData(this.loadClassification(includeFork)),
+      this.loadTargetKeyDefinitions(includeFork)
+    )
   }
 
   /**
    * Load target-key-definitions.json for complex mapping target keys
    * These definitions override or extend classification.json
    */
-  loadTargetKeyDefinitions() {
+  loadTargetKeyDefinitions(includeFork) {
     if (!fs.existsSync(this.targetKeyDefinitionsFile)) {
       console.log('target-key-definitions.json 不存在，跳过')
       return { definitions: [] }
     }
 
     const data = JSON.parse(fs.readFileSync(this.targetKeyDefinitionsFile, 'utf8'))
-    const forkData = fs.existsSync(this.forkTargetKeyDefinitionsFile)
+    const forkData = includeFork && fs.existsSync(this.forkTargetKeyDefinitionsFile)
       ? JSON.parse(fs.readFileSync(this.forkTargetKeyDefinitionsFile, 'utf8'))
       : { definitions: [] }
     console.log(
@@ -124,13 +134,13 @@ class PreferencesGenerator {
     return Array.from(targetKeyMap.values())
   }
 
-  loadClassification() {
+  loadClassification(includeFork) {
     if (!fs.existsSync(this.classificationFile)) {
       throw new Error(`分类文件不存在: ${this.classificationFile}`)
     }
 
     const classification = JSON.parse(fs.readFileSync(this.classificationFile, 'utf8'))
-    if (!fs.existsSync(this.forkClassificationFile)) return classification
+    if (!includeFork || !fs.existsSync(this.forkClassificationFile)) return classification
     const forkClassification = JSON.parse(fs.readFileSync(this.forkClassificationFile, 'utf8'))
     return mergeForkClassification(classification, forkClassification)
   }
@@ -285,13 +295,18 @@ class PreferencesGenerator {
     return 'unknown | null'
   }
 
-  generateTypeScriptCode(structure, preferencesData) {
+  generateTypeScriptCode(structure, preferencesData, upstreamTimestamp, excludedKeys) {
+    const fork = excludedKeys !== undefined
+    const inputs = fork ? 'fork classification and target-key definitions' : 'classification.json'
+    const timestamp = upstreamTimestamp ? `\n * Generated at: ${upstreamTimestamp}` : ''
+    const prompts = ['POLISH_PROMPT', 'TRANSLATE_PROMPT'].filter((prompt) =>
+      preferencesData.some((item) => item.defaultValue === `VALUE: ${prompt}`)
+    )
     const header = `/**
- * Auto-generated preferences configuration
- * Generated at: ${new Date().toISOString()}
+ * Auto-generated preferences configuration${timestamp}
  *
- * This file is automatically generated from upstream and downstream classification inputs.
- * To update this file, modify the relevant data-classify JSON input and run:
+ * This file is automatically generated from ${inputs}${fork ? '.' : ''}
+ * To update this file, modify ${inputs} and run:
  * node scripts/data-classify/scripts/generate-preferences.js
  *
  * ## Key Naming Convention
@@ -314,8 +329,7 @@ class PreferencesGenerator {
  * === AUTO-GENERATED CONTENT START ===
  */
 
-import { POLISH_PROMPT, TRANSLATE_PROMPT } from '@shared/ai/prompts'
-import * as PreferenceTypes from '@shared/data/preference/preferenceTypes'
+${prompts.length ? `import { ${prompts.join(', ')} } from '@shared/ai/prompts'\n` : ''}import * as PreferenceTypes from '@shared/data/preference/preferenceTypes'
 
 /* eslint @typescript-eslint/member-ordering: ["error", {
   "interfaces": { "order": "alphabetically" },
@@ -339,7 +353,10 @@ import * as PreferenceTypes from '@shared/data/preference/preferenceTypes'
  * - dexieSettings项: ${preferencesData.filter((p) => p.source === 'dexieSettings').length}
  */`
 
-    return [header, interfaceCode, defaultsCode, footer].join('\n\n')
+    const exclusions = fork
+      ? [`export const excludedPreferenceKeys = [${excludedKeys.map((key) => `'${key}'`).join(', ')}] as const`]
+      : []
+    return [header, interfaceCode, defaultsCode, ...exclusions, footer].join('\n\n')
   }
 
   generateInterface(structure, depth = 0) {
@@ -453,13 +470,15 @@ export const DefaultPreferences: PreferenceSchemas = {`
     return JSON.stringify(value)
   }
 
-  writePreferencesFile(content) {
-    const targetDir = path.dirname(this.targetFile)
+  writePreferencesFile(targetFile, content) {
+    const targetDir = path.dirname(targetFile)
     if (!fs.existsSync(targetDir)) {
       fs.mkdirSync(targetDir, { recursive: true })
     }
 
-    fs.writeFileSync(this.targetFile, content, 'utf8')
+    if (!fs.existsSync(targetFile) || fs.readFileSync(targetFile, 'utf8') !== content) {
+      fs.writeFileSync(targetFile, content, 'utf8')
+    }
   }
 
   printSummary(preferencesData) {

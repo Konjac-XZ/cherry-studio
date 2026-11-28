@@ -3,7 +3,10 @@ description: How the SQLite DB is built at boot - drizzle migrations, CUSTOM_SQL
 sources:
   - src/main/data/db/DbService.ts
   - src/main/data/db/applyMigrations.ts
+  - src/main/data/db/applyForkMigrationCompatibility.ts
   - src/main/data/db/customSqls.ts
+  - src/main/data/db/fork
+  - migrations/legacy-fork
   - migrations/sqlite-drizzle
 ---
 
@@ -21,7 +24,7 @@ How the SQLite database is **built at boot and evolved over time**. Scope: drizz
 |---|---|---|
 | 1 | `ensureDatabaseIntegrity()` (constructor) | Deletes a 0-byte `.db` and orphaned `-wal`/`-shm` sidecars to avoid `SQLITE_IOERR_SHORT_READ`. Opening the DB can delete files. |
 | 2 | `configurePragmas()` | `journal_mode=WAL` via `db.run()` (persisted in the file, once); `synchronous=NORMAL` + `foreign_keys=ON` set once on the single persistent connection (see below). |
-| 3 | `applyMigrations()`: `migrate()` | Applies un-applied drizzle migrations from `migrations/sqlite-drizzle/`. |
+| 3 | `applyMigrations()`: schema migration | Reconciles recognized fork receipts and copies legacy fork data before Drizzle runs. Applies upstream migrations from `migrations/sqlite-drizzle/` and initializes the fork schema if needed. |
 | 4 | `applyMigrations()`: custom SQL replay | Replays `CUSTOM_SQL_STATEMENTS` (FTS vtables + triggers) — **every boot**, unconditionally. |
 | 5 | `SeedRunner.runAll(seeders)` | Runs on the just-migrated schema; a schema change a seeder relies on must land in the migration first. See [database-seeding-guide.md](./database-seeding-guide.md). |
 
@@ -39,6 +42,12 @@ How the SQLite database is **built at boot and evolved over time**. Scope: drizz
 Config — `migrations/sqlite-drizzle.config.ts`: `out=./migrations/sqlite-drizzle`; schema glob `./src/main/data/db/schemas/**/!(*.test).ts` (recursive; excludes `*.test.ts` so drizzle-kit never loads vitest files); `dialect:'sqlite'`; `casing:'snake_case'` (TS `ftsRowid` → DB `fts_rowid`).
 
 The chain is **git-tracked**: `migrations/sqlite-drizzle/*.sql` + `meta/_journal.json` (ordered index) + `meta/*_snapshot.json`. Touching a schema file means you MUST regenerate **and commit** the artifacts.
+
+### Fork schema
+
+Keep fork tables in `src/main/data/db/fork/` and apply their migrations through the fork compatibility boundary. They use `__fork_migrations` for receipts and stay outside the upstream Drizzle schema glob, journal, and snapshot sequence. Released fork SQL in `migrations/legacy-fork/` provides the original hashes for compatibility and recovery fixtures.
+
+Fork translation history metadata uses a table keyed by the upstream history row ID. When a released database still has model and cache values in the upstream table, the compatibility step copies them before upstream migrations can rebuild that table. Backup staging and promotion also check the fork receipt.
 
 ### regenerate, never rename
 

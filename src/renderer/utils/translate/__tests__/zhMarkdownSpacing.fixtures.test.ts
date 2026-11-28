@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { normalizeZhMarkdownTextSpacing } from '../zhMarkdownSpacing'
+import { normalizeZhMarkdownTextSpacing } from '@shared/utils/zhMarkdownSpacing'
 
 const fixturesDir = path.join(__dirname, 'fixtures', 'zhMarkdownSpacing')
 const inputSuffix = '.input.md'

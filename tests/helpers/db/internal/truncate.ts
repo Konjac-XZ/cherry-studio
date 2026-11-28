@@ -14,8 +14,7 @@ interface MasterRow {
  * Implementation notes:
  * - FK is toggled via `sqlite.pragma` (one-shot on the connection) so
  *   enforcement is restored right after the truncation.
- * - `__drizzle_migrations` is preserved so the schema stays set up across
- *   tests.
+ * - Both migration journals are preserved so the schema stays set up across tests.
  * - FTS5 virtual tables and their shadow tables (`_data`, `_config`,
  *   `_docsize`, `_idx`) are skipped; the base table's AFTER DELETE trigger
  *   cascades FTS cleanup (SQLite-standard behaviour).
@@ -30,6 +29,7 @@ export function truncateAll(db: DbType, sqlite: Database.Database): void {
         "SELECT name FROM sqlite_master WHERE type='table' " +
           "AND name NOT LIKE 'sqlite_%' " +
           "AND name NOT LIKE '__drizzle%' " +
+          "AND name <> '__fork_migrations' " +
           "AND name NOT LIKE '%_fts' " +
           "AND name NOT LIKE '%_fts_%'"
       )

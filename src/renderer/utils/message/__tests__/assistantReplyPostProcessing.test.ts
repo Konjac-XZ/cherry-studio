@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CherryMessagePart } from '@shared/data/types/message'
-
-import { ASSISTANT_REPLY_BEAUTIFY_SETTINGS, postProcessAssistantReplyParts } from '../assistantReplyPostProcessing'
+import {
+  ASSISTANT_REPLY_BEAUTIFY_SETTINGS,
+  postProcessAssistantReplyParts
+} from '@shared/utils/assistantReplyPostProcessing'
 
 describe('postProcessAssistantReplyParts', () => {
   it('processes every text part while preserving non-text parts and their order', () => {

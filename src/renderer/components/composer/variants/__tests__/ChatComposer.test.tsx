@@ -1151,6 +1151,31 @@ describe('ChatComposer', () => {
     await waitFor(() => expect(mocks.focusComposer).toHaveBeenCalledWith('end'))
   })
 
+  it('cancels input translation from the toolbar and leaves the draft intact', async () => {
+    mocks.pinnedToolIds = ['composer:translate-input']
+    mocks.getDraft.mockReturnValue({ text: '你好', tokens: [] })
+    translateTextMock.mockImplementationOnce(
+      (_text, _language, _prompt, signal: AbortSignal) =>
+        new Promise<string>((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        )
+    )
+    render(<ChatComposer topic={topic} onSend={vi.fn()} />)
+    act(() => mocks.surfaceProps?.onTextChange('你好'))
+    mocks.replaceDraft.mockClear()
+    mocks.focusComposer.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'translate.title' }))
+    expect(mocks.surfaceProps?.sendDisabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
+
+    expect(translateTextMock.mock.calls[0][3]).toHaveProperty('aborted', true)
+    await waitFor(() => expect(mocks.focusComposer).toHaveBeenCalledWith('end'))
+    expect(mocks.replaceDraft).not.toHaveBeenCalled()
+    expect(mocks.surfaceProps?.text).toBe('你好')
+    expect(screen.getByRole('button', { name: 'translate.title' })).toBeEnabled()
+  })
+
   it('exposes context usage as a focusable meter', () => {
     render(<ChatComposer topic={topic} contextUsage={{ contextTokens: 42, modelId: model.id }} onSend={vi.fn()} />)
 

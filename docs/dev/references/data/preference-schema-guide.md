@@ -2,16 +2,20 @@
 description: How to add Preference keys through the data-classify generator without editing generated schemas
 sources:
   - scripts/data-classify/data/classification.json
+  - scripts/data-classify/data/fork-classification.json
+  - scripts/data-classify/data/fork-target-key-definitions.json
   - scripts/data-classify/data/target-key-definitions.json
   - scripts/data-classify/scripts/generate-preferences.js
+  - src/shared/data/preference/effectivePreferenceSchemas.ts
   - src/shared/data/preference/preferenceTypes.ts
 ---
 
 # Preference Schema Guide
 
-`src/shared/data/preference/preferenceSchemas.ts` is generated. Never edit its
-`PreferenceSchemas` interface or `DefaultPreferences` object by hand. Change the
-generator inputs, run the generator, and commit the generated result.
+`preferenceSchemas.ts` contains the generated upstream schema. The generator writes
+fork additions, overrides, and exclusions to `forkPreferenceSchemas.ts`.
+Change the source inputs and commit the generated results. Application code that
+needs defaults or the complete schema imports `effectivePreferenceSchemas.ts`.
 
 ## Choose the Source File
 
@@ -20,6 +24,7 @@ generator inputs, run the generator, and commit the generated result.
 | New v2 setting with no v1 source | `scripts/data-classify/data/target-key-definitions.json` |
 | Simple v1-to-v2 mapping | `scripts/data-classify/data/classification.json` |
 | Complex migration output | `target-key-definitions.json`, plus the transformer and complex mapping owned by the v2 migrator |
+| Fork preference addition, override, or exclusion | `scripts/data-classify/data/fork-target-key-definitions.json` |
 | Reusable TypeScript type | `src/shared/data/preference/preferenceTypes.ts` |
 
 `target-key-definitions.json` entries with `status: "classified"` are emitted.
@@ -91,9 +96,10 @@ cd scripts/data-classify
 npm run generate
 ```
 
-This regenerates both schema outputs:
+This regenerates the schema outputs:
 
 - `src/shared/data/preference/preferenceSchemas.ts`
+- `src/shared/data/preference/forkPreferenceSchemas.ts`
 - `src/shared/data/bootConfig/bootConfigSchemas.ts`
 
 Then consume the generated key through the normal Preference API:

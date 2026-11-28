@@ -126,6 +126,7 @@ vi.mock('@renderer/components/SelectorShell', () => ({
     filterContent,
     multiSelect,
     bottomAction,
+    beforeList,
     children,
     'data-testid': dataTestId
   }: SelectorShellProps) => {
@@ -165,6 +166,7 @@ vi.mock('@renderer/components/SelectorShell', () => ({
                 onClick={() => multiSelect.onCheckedChange(!multiSelect.checked)}
               />
             ) : null}
+            {beforeList}
             {content}
             {actions.map((action) => (
               <button type="button" key={String(action.label)} disabled={action.disabled} onClick={action.onClick}>
@@ -339,30 +341,38 @@ describe('ModelSelector', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
-  it('keeps a fixed top option visually integrated with the model list and closes after selection', async () => {
+  it('lets a caller act from outside the listbox and close the selector', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     const onSelect = vi.fn()
+    const onSlotAction = vi.fn()
 
     render(
       <ModelSelector
         open
         multiple={false}
-        fixedTopOption={{ label: 'Use global model', selected: true, onSelect }}
+        renderBeforeList={(close) => (
+          <button
+            type="button"
+            onClick={() => {
+              onSlotAction()
+              close()
+            }}>
+            Caller action
+          </button>
+        )}
         trigger={<button type="button">open</button>}
         onOpenChange={onOpenChange}
-        onSelect={vi.fn()}
+        onSelect={onSelect}
       />
     )
 
-    const fixedOption = screen.getByRole('button', { name: 'Use global model' })
-    expect(fixedOption).toHaveAttribute('aria-pressed', 'true')
-    // The frozen choice intentionally shares the model-row geometry instead of becoming separate selector chrome.
-    expect(fixedOption).toHaveClass('h-8', 'rounded-[10px]', 'px-2', 'bg-accent/70')
+    const action = screen.getByRole('button', { name: 'Caller action' })
+    expect(screen.getByRole('listbox')).not.toContainElement(action)
+    await user.click(action)
 
-    await user.click(fixedOption)
-
-    expect(onSelect).toHaveBeenCalledOnce()
+    expect(onSlotAction).toHaveBeenCalledOnce()
+    expect(onSelect).not.toHaveBeenCalled()
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 

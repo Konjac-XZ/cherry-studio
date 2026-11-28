@@ -110,6 +110,7 @@ export type SelectorShellProps = {
   presentation?: 'popover' | 'dialog'
   dialogLabel?: string
   footerEnd?: ReactNode
+  beforeList?: ReactNode
   bottomAction?: SelectorShellBottomAction | SelectorShellBottomAction[]
   children: ReactNode | ((layout: SelectorShellLayout) => ReactNode)
   contentClassName?: string
@@ -195,6 +196,7 @@ export function SelectorShell({
   presentation = 'popover',
   dialogLabel,
   footerEnd,
+  beforeList,
   children,
   contentClassName,
   width,
@@ -232,6 +234,7 @@ export function SelectorShell({
   // The visible panel owns padding after the positioning/animation split, so measurement must include it.
   const panelRef = useRef<HTMLDivElement | null>(null)
   const listBodyRef = useRef<HTMLDivElement | null>(null)
+  const beforeListRef = useRef<HTMLDivElement | null>(null)
   const bottomActionRef = useRef<HTMLDivElement | null>(null)
   const internalSearchInputRef = useRef<HTMLInputElement | null>(null)
   const localPortalRootRef = useRef<HTMLDivElement | null>(null)
@@ -243,6 +246,7 @@ export function SelectorShell({
   const pagePortalContainer = usePortalContainer()
   const hasSearch = Boolean(search)
   const hasFilterContent = Boolean(filterContent)
+  const hasBeforeList = Boolean(beforeList)
   const renderMultiSelectAsSearchBadge = Boolean(search && multiSelect?.placement === 'search-badge')
   const renderMultiSelectRow = Boolean(multiSelect && !renderMultiSelectAsSearchBadge)
   const resolvedBottomActions = Array.isArray(bottomAction) ? bottomAction : bottomAction ? [bottomAction] : []
@@ -268,10 +272,13 @@ export function SelectorShell({
       (parsePixelValue(contentStyles.paddingBottom) ?? 0) +
       (parsePixelValue(panelStyles?.paddingTop) ?? 0) +
       (parsePixelValue(panelStyles?.paddingBottom) ?? 0)
-    const chromeHeight = [searchRef.current, filterRef.current, multiSelectRef.current, bottomActionRef.current].reduce(
-      (height, element) => height + (element?.getBoundingClientRect().height ?? 0),
-      0
-    )
+    const chromeHeight = [
+      searchRef.current,
+      filterRef.current,
+      multiSelectRef.current,
+      beforeListRef.current,
+      bottomActionRef.current
+    ].reduce((height, element) => height + (element?.getBoundingClientRect().height ?? 0), 0)
     const nextListHeight = Math.max(0, Math.floor(availablePopoverHeight - chromeHeight - verticalPadding))
 
     setAvailableListHeight((previousHeight) => (previousHeight === nextListHeight ? previousHeight : nextListHeight))
@@ -351,6 +358,14 @@ export function SelectorShell({
     [scheduleMeasureAvailableListHeight]
   )
 
+  const setBeforeListElement = useCallback(
+    (element: HTMLDivElement | null) => {
+      beforeListRef.current = element
+      scheduleMeasureAvailableListHeight()
+    },
+    [scheduleMeasureAvailableListHeight]
+  )
+
   const setBottomActionElement = useCallback(
     (element: HTMLDivElement | null) => {
       bottomActionRef.current = element
@@ -401,6 +416,7 @@ export function SelectorShell({
       searchRef.current,
       filterRef.current,
       multiSelectRef.current,
+      beforeListRef.current,
       listBodyRef.current,
       bottomActionRef.current
     ].filter((element): element is HTMLDivElement => Boolean(element))
@@ -418,6 +434,7 @@ export function SelectorShell({
     }
   }, [
     contentHeight,
+    hasBeforeList,
     hasBottomAction,
     hasFilterContent,
     hasSearch,
@@ -554,6 +571,11 @@ export function SelectorShell({
         </div>
       ) : null}
 
+      {hasBeforeList ? (
+        <div ref={setBeforeListElement} className="shrink-0" data-selector-shell-chrome="before-list">
+          {beforeList}
+        </div>
+      ) : null}
       <div ref={setListBodyElement} className="min-h-0 flex-1 overflow-hidden" data-selector-shell-body="true">
         {body}
       </div>

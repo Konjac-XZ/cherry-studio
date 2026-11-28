@@ -308,7 +308,10 @@ describe('SelectorShell', () => {
     expect(screen.getByRole('textbox')).toHaveFocus()
   })
 
-  it('uses maxContentHeight as the popover cap before measuring list height', async () => {
+  it.each([
+    { beforeList: undefined, expectedHeight: '132' },
+    { beforeList: <button type="button">Fixed option</button>, expectedHeight: '112' }
+  ])('measures the body below search and any fixed content', async ({ beforeList, expectedHeight }) => {
     const originalGetComputedStyle = window.getComputedStyle.bind(window)
     vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
       const style = originalGetComputedStyle(element)
@@ -357,12 +360,13 @@ describe('SelectorShell', () => {
         open
         onOpenChange={vi.fn()}
         maxContentHeight={160}
+        beforeList={beforeList}
         search={{ value: '', onChange: vi.fn(), placeholder: 'Search' }}>
         {({ availableListHeight }) => <div data-testid="available-height">{availableListHeight}</div>}
       </SelectorShell>
     )
 
-    await waitFor(() => expect(screen.getByTestId('available-height')).toHaveTextContent('132'))
+    await waitFor(() => expect(screen.getByTestId('available-height')).toHaveTextContent(expectedHeight))
   })
 
   it('does not force focus into search when search autoFocus is false', async () => {

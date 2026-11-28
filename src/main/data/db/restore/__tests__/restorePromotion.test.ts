@@ -1,5 +1,6 @@
 import type * as NodeFsModule from 'node:fs'
 import {
+  cpSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -20,7 +21,8 @@ import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { applyMigrations } from '@data/db/applyMigrations'
-import { RETIRED_FORK_0030, UPSTREAM_SKILL_MIRROR_WHEN } from '@data/db/forkRestoreMigrationChain'
+import { isCompatibleForkMigrationChain, readAppliedForkChain } from '@data/db/fork/migrations'
+import { RETIRED_FORK_0030, RETIRED_FORK_0042, UPSTREAM_SKILL_MIRROR_WHEN } from '@data/db/forkRestoreMigrationChain'
 import { readAppliedChain } from '@data/db/restore/appliedChain'
 import { hashDbFile } from '@data/db/restore/hashDbFile'
 import type * as RestoreJournalModule from '@data/db/restore/restoreJournal'
@@ -454,6 +456,27 @@ describe('runRestorePromotion', () => {
     expect(readMarker(livePath())).toBe('old')
   })
 
+  it.each([
+    ['changed fork migration hash', "UPDATE __fork_migrations SET hash = 'unknown'"],
+    ['missing glossary table', 'DROP TABLE translate_glossary']
+  ])('expires a staged DB with a %s before touching live data', async (_reason, sql) => {
+    makeDb(livePath(), 'old')
+    makeDb(workPath(), 'new')
+    const work = new Database(workPath())
+    try {
+      work.exec(sql)
+    } finally {
+      work.close()
+    }
+    writeRestoreJournal(await buildJournal())
+
+    await runRestorePromotion()
+
+    expect(journalState()).toBe('expired')
+    expect(readMarker(livePath())).toBe('old')
+    expect(existsSync(asidePath())).toBe(false)
+  })
+
   it('promotes a same-version backup carrying supported personal-preview receipts', async () => {
     makeDb(livePath(), 'old')
     makeDb(workPath(), 'new')
@@ -478,26 +501,59 @@ describe('runRestorePromotion', () => {
   })
 
   it.each([
-    ['released fork', '0030_skill_mirror_export'],
-    ['upstream v2.2.3', '0042_fork-translation-glossary']
-  ])('promotes and upgrades a populated %s backup', async (release, beforeTag) => {
-    const fromFork = release === 'released fork'
+    ['fork 0030', RETIRED_FORK_0030, '0030_fork-translation-glossary.sql'],
+    ['fork 0042', RETIRED_FORK_0042, '0042_fork-translation-glossary.sql'],
+    ['upstream v2.2.3', null, null]
+  ] as const)('promotes and upgrades a populated %s backup', async (_release, retired, legacySql) => {
     const migrationsPath = resolveMigrationsPath()
-    const backupMigrations = copyMigrationPrefix(join(userData, 'backup-migrations'), beforeTag)
+    const beforeMirror = retired === RETIRED_FORK_0030
+    const backupMigrations = beforeMirror
+      ? copyMigrationPrefix(join(userData, 'backup-migrations'), '0030_skill_mirror_export')
+      : migrationsPath
     makeDb(livePath(), 'old')
     makeDb(workPath(), 'new', backupMigrations)
 
     const work = new Database(workPath())
+    let rebuildHistory: string
     try {
+      work.exec(
+        'DROP TABLE IF EXISTS translate_history_metadata; DROP TABLE IF EXISTS translate_glossary; DROP TABLE IF EXISTS __fork_migrations'
+      )
+      const historySchema = work
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'translate_history'")
+        .pluck()
+        .get() as string
+      const historyColumns = work
+        .prepare("SELECT name FROM pragma_table_info('translate_history') ORDER BY cid")
+        .pluck()
+        .all()
+        .map((name) => `"${name}"`)
+        .join(', ')
+      const officialColumns = `${historyColumns}, model_id, cache_key`
+      const nextHistorySchema = historySchema
+        .replace('translate_history', '__next_translate_history')
+        .replace('(', '(model_id text, cache_key text,')
+      rebuildHistory = `
+        ALTER TABLE translate_history ADD COLUMN model_id text;
+        ALTER TABLE translate_history ADD COLUMN cache_key text;
+        UPDATE translate_history SET model_id = 'upstream-model', cache_key = 'upstream-cache';
+        ${nextHistorySchema};
+        INSERT INTO __next_translate_history (${officialColumns}) SELECT ${officialColumns} FROM translate_history;
+        DROP TABLE translate_history;
+        ALTER TABLE __next_translate_history RENAME TO translate_history;
+      `
       work.exec(`INSERT INTO agent_global_skill (id, name, folder_name, source, content_hash, created_at, updated_at)
         VALUES ('skill', 'Saved skill', 'saved-skill', 'local', 'hash', 1000, 2000)`)
       work.exec(`INSERT INTO translate_history (id, source_text, target_text, created_at, updated_at)
         VALUES ('history', 'source', 'target', 1000, 2000)`)
-      if (fromFork) {
-        work.exec(readFileSync(join(migrationsPath, '0030_fork-translation-glossary.sql'), 'utf8'))
+      if (retired && legacySql) {
+        work.exec(readFileSync(join(migrationsPath, '../legacy-fork', legacySql), 'utf8'))
         work
           .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
-          .run(RETIRED_FORK_0030.hash, RETIRED_FORK_0030.folderMillis)
+          .run(retired.hash, retired.folderMillis)
+        work.exec(
+          'ALTER TABLE translate_history ADD COLUMN model_id text; ALTER TABLE translate_history ADD COLUMN cache_key text'
+        )
         work.exec("UPDATE translate_history SET model_id = 'provider::model', cache_key = 'cache'")
         work.exec(`INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
           VALUES ('provider', 'Provider', 'a0', 1000, 1000)`)
@@ -509,11 +565,6 @@ describe('runRestorePromotion', () => {
         work.exec(`INSERT INTO translate_glossary
           (id, source_phrase, target_phrase, target_language, enabled, created_at, updated_at)
           VALUES ('term', 'source', 'target', 'zh-CN', 0, 1000, 2000)`)
-      } else {
-        work.exec(`DROP INDEX translate_history_model_id_idx;
-          DROP INDEX translate_history_cache_key_idx;
-          ALTER TABLE translate_history DROP COLUMN model_id;
-          ALTER TABLE translate_history DROP COLUMN cache_key;`)
       }
     } finally {
       work.close()
@@ -532,46 +583,71 @@ describe('runRestorePromotion', () => {
     try {
       live.pragma('foreign_keys = ON')
       const db = drizzle({ client: live, casing: 'snake_case' })
-      const bundledChain = readMigrationFiles({ migrationsFolder: migrationsPath }).map(({ folderMillis, hash }) => ({
+      const nextPath = join(userData, 'next-migrations')
+      cpSync(migrationsPath, nextPath, { recursive: true })
+      const journalPath = join(nextPath, 'meta/_journal.json')
+      const nextSql = join(nextPath, '0042_upstream_translation_history_rebuild.sql')
+      const nextJournal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] }
+      nextJournal.entries.push({
+        idx: 42,
+        version: '6',
+        when: RETIRED_FORK_0042.folderMillis - 1,
+        tag: '0042_upstream_translation_history_rebuild',
+        breakpoints: true
+      })
+      writeFileSync(journalPath, JSON.stringify(nextJournal))
+      const upstreamStatements = rebuildHistory
+        .trim()
+        .split(';')
+        .map((statement) => statement.trim())
+        .filter(Boolean)
+      const upstreamSql = upstreamStatements.join('\n--> statement-breakpoint\n')
+      writeFileSync(nextSql, upstreamSql)
+      const bundledChain = readMigrationFiles({ migrationsFolder: nextPath }).map(({ folderMillis, hash }) => ({
         folderMillis,
         hash
       }))
-      if (fromFork) {
-        const broken = copyMigrationPrefix(join(userData, 'broken-migrations'), '0042_fork-translation-glossary')
-        const lastSql = '0042_fork-translation-glossary.sql'
-        copyFileSync(join(migrationsPath, 'meta/_journal.json'), join(broken, 'meta/_journal.json'))
-        writeFileSync(
-          join(broken, lastSql),
-          readFileSync(join(migrationsPath, lastSql), 'utf8') + '\n--> statement-breakpoint\nINVALID SQL'
-        )
-        expect(() => applyMigrations(db, broken)).toThrow()
+      if (beforeMirror) {
+        writeFileSync(nextSql, upstreamSql + '\n--> statement-breakpoint\nINVALID SQL')
+        expect(() => applyMigrations(db, nextPath)).toThrow()
         expect(readAppliedChain(live)).toEqual([
           ...backupChain.slice(0, -1),
-          bundledChain.find((migration) => migration.folderMillis === UPSTREAM_SKILL_MIRROR_WHEN),
-          RETIRED_FORK_0030
+          bundledChain.find((migration) => migration.folderMillis === UPSTREAM_SKILL_MIRROR_WHEN)
         ])
+        expect(readAppliedForkChain(live)).toHaveLength(1)
         expect(live.pragma('foreign_keys', { simple: true })).toBe(1)
+        writeFileSync(nextSql, upstreamSql)
       }
-      applyMigrations(db, migrationsPath)
-      applyMigrations(db, migrationsPath)
+      applyMigrations(db, nextPath)
+      applyMigrations(db, nextPath)
       expect(readAppliedChain(live)).toEqual(bundledChain)
+      const forkChain = readAppliedForkChain(live)
+      expect(forkChain).toHaveLength(1)
+      expect(isCompatibleForkMigrationChain(forkChain)).toBe(true)
       expect(live.prepare('SELECT name, mirror_enabled FROM agent_global_skill').all()).toEqual([
         { name: 'Saved skill', mirror_enabled: 1 }
       ])
-      expect(live.prepare('SELECT source_text, target_text, model_id, cache_key FROM translate_history').all()).toEqual(
-        [
-          {
-            source_text: 'source',
-            target_text: 'target',
-            model_id: fromFork ? 'provider::model' : null,
-            cache_key: fromFork ? 'cache' : null
-          }
-        ]
-      )
+      expect(live.prepare('SELECT model_id, cache_key FROM translate_history').get()).toEqual({
+        model_id: 'upstream-model',
+        cache_key: 'upstream-cache'
+      })
+      expect(
+        live
+          .prepare(`SELECT source_text, target_text, metadata.model_id, metadata.cache_key
+        FROM translate_history LEFT JOIN translate_history_metadata metadata ON metadata.history_id = translate_history.id`)
+          .all()
+      ).toEqual([
+        {
+          source_text: 'source',
+          target_text: 'target',
+          model_id: retired ? 'provider::model' : null,
+          cache_key: retired ? 'cache' : null
+        }
+      ])
       expect(live.prepare('SELECT source_phrase, target_phrase, enabled FROM translate_glossary').all()).toEqual(
-        fromFork ? [{ source_phrase: 'source', target_phrase: 'target', enabled: 0 }] : []
+        retired ? [{ source_phrase: 'source', target_phrase: 'target', enabled: 0 }] : []
       )
-      expect(live.prepare('SELECT `group` FROM user_model').all()).toEqual(fromFork ? [{ group: 'provider' }] : [])
+      expect(live.prepare('SELECT `group` FROM user_model').all()).toEqual(retired ? [{ group: 'provider' }] : [])
       expect(live.pragma('foreign_key_check')).toEqual([])
       expect(live.pragma('integrity_check', { simple: true })).toBe('ok')
     } finally {

@@ -10,7 +10,7 @@ import type { UniqueModelId } from '@shared/data/types/model'
 import { CodeCli } from '@shared/types/codeCli'
 import type { ShortcutBinding } from '@shared/utils/shortcut'
 
-import type { PreferenceSchemas } from './preferenceSchemas'
+import type { PreferenceSchemas } from './effectivePreferenceSchemas'
 
 export type { ConversationListSort } from '../types/conversationList'
 

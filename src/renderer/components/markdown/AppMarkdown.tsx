@@ -14,12 +14,12 @@ import {
 import { CodeStyleContext } from '@renderer/hooks/useCodeStyle'
 import { codeHighlightService } from '@renderer/services/CodeHighlightService'
 import { removeSvgEmptyLines } from '@renderer/utils/formats'
-import { remarkLatexMath } from '@renderer/utils/remarkLatexMath'
 import { EXTERNAL_LINK_PROTOCOLS } from '@shared/utils/externalUrlSafety'
+import { remarkLatexMath } from '@shared/utils/remarkLatexMath'
+import { remarkLiteralAutolinkFix } from '@shared/utils/remarkLiteralAutolinkFix'
 
 import { useMarkdownComponents } from './MarkdownRenderers'
 import { createLatexMarkdownBlockParser } from './parseLatexMarkdownBlocks'
-import { remarkLiteralAutolinkFix } from './remarkLiteralAutolinkFix'
 import { useMarkdownHost } from './useMarkdownHost'
 import { MarkdownStreamingContext } from './useMarkdownStreaming'
 

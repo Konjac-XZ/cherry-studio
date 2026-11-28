@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type * as CherryStudioUi from '@cherrystudio/ui'
+import { applyTranslationPostProcessors } from '@shared/utils/translationPostProcessors'
 
 import TranslateOutputPane from '../TranslateOutputPane'
 
@@ -134,6 +135,56 @@ describe('TranslateOutputPane', () => {
   })
 
   it.each([
+    '查看API，[中文SDK](https://example.com/releases)中文版SDK。',
+    '查看API，**https://example.com/releases**中文版SDK。'
+  ])('preserves the link copied from the rendered translation for %s', async (source) => {
+    const processed = applyTranslationPostProcessors(source, {
+      enabled: true,
+      markdownEnabled: true,
+      targetLanguage: 'zh-cn',
+      features: { enMarkdownStraightQuotes: false, zhCnMarkdownSmartQuotes: false, zhMarkdownTextSpacing: true }
+    })
+    const user = userEvent.setup()
+    const copyRenderedLink = async () => {
+      await user.click(screen.getByRole('button', { name: /^(?:中文 ?SDK|https:\/\/example\.com\/releases)/ }))
+      await user.click(screen.getByRole('button', { name: 'Copy link' }))
+      const destination = await navigator.clipboard.readText()
+      await user.click(screen.getByTitle('Close'))
+      return destination
+    }
+
+    const { unmount } = render(<TranslateOutputPane {...baseProps()} translatedContent={source} enableMarkdown />)
+    const originalDestination = await copyRenderedLink()
+    expect(originalDestination).toMatch(/^https:\/\/example\.com\/releases/)
+    expect(processed).toContain('查看 API')
+    expect(processed).toContain('中文版 SDK')
+    unmount()
+
+    render(<TranslateOutputPane {...baseProps()} translatedContent={processed} enableMarkdown />)
+    expect(await copyRenderedLink()).toBe(originalDestination)
+  })
+
+  it('copies the exact encoded destination of a spaced translation link beside inline code', async () => {
+    const destination = 'https://example.com/%E4%B8%AD%E6%96%87SDK?channel=%E6%B5%8B%E8%AF%95API#v2'
+    const source = `下载API，[中文SDK](${destination} "中文SDK标题")，运行\`示例API()\`。`
+    const processed = applyTranslationPostProcessors(source, {
+      enabled: true,
+      markdownEnabled: true,
+      targetLanguage: 'zh-cn',
+      features: { enMarkdownStraightQuotes: false, zhCnMarkdownSmartQuotes: true, zhMarkdownTextSpacing: true }
+    })
+    const user = userEvent.setup()
+
+    render(<TranslateOutputPane {...baseProps()} translatedContent={processed} enableMarkdown />)
+
+    expect(screen.getByText(/下载 API/)).toBeInTheDocument()
+    expect(screen.getByText('示例API()')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '中文 SDK' }))
+    await user.click(screen.getByRole('button', { name: 'Copy link' }))
+    expect(await navigator.clipboard.readText()).toBe(destination)
+  })
+
+  it.each([
     { language: 'text', source: 'A very long translated line' },
     { language: 'latex', source: String.raw`\section{A very long translated line}` }
   ])('toggles wrapping for $language source code', async ({ language, source }) => {
@@ -191,6 +242,44 @@ describe('TranslateOutputPane', () => {
 
     expect(screen.queryByTestId('json-structure-view')).not.toBeInTheDocument()
     expect(screen.getByText('{"value":1}')).toBeInTheDocument()
+  })
+
+  it('lets the structured JSON view own selection copying and its native fallback', () => {
+    render(
+      <TranslateOutputPane
+        {...baseProps()}
+        translatedContent='{"规则描述":"规则内容","偏差描述":"偏差内容"}'
+        enableMarkdown
+        enableJsonStructure
+        jsonStructureCopyBlankLineBetweenRows
+        jsonStructureCopySeparator="chinese-colon-newline"
+      />
+    )
+    const jsonView = screen.getByTestId('json-structure-view')
+    const value = screen.getByText('规则内容')
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    const setData = vi.fn()
+    const selectionText = vi
+      .spyOn(selection, 'toString')
+      .mockReturnValueOnce('规则描述\n:\n规则内容\n偏差描述\n:\n偏差内容')
+
+    try {
+      range.selectNodeContents(jsonView)
+      selection.removeAllRanges()
+      selection.addRange(range)
+
+      expect(fireEvent.copy(value, { clipboardData: { setData } })).toBe(false)
+      expect(setData.mock.calls).toEqual([['text/plain', '规则描述：\n规则内容\n\n偏差描述：\n偏差内容']])
+
+      range.selectNodeContents(value)
+      setData.mockClear()
+      expect(fireEvent.copy(value, { clipboardData: { setData } })).toBe(true)
+      expect(setData).not.toHaveBeenCalled()
+    } finally {
+      selectionText.mockRestore()
+      selection.removeAllRanges()
+    }
   })
 
   it('copies a manual body-text selection as semantic HTML', () => {

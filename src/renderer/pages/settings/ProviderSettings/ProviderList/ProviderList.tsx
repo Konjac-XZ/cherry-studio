@@ -9,22 +9,15 @@ import { usePreference } from '@renderer/data/hooks/usePreference'
 import { useModels } from '@renderer/hooks/useModel'
 import { useProviderActions, useProviders } from '@renderer/hooks/useProvider'
 import { providerListClasses } from '@renderer/pages/settings/ProviderSettings/primitives/ProviderSettingsPrimitives'
-import {
-  isProviderPresetInstanceSource,
-  matchKeywordsInProvider
-} from '@renderer/pages/settings/ProviderSettings/utils/providerDisplay'
+import { isProviderPresetInstanceSource } from '@renderer/pages/settings/ProviderSettings/utils/providerDisplay'
 import { toast } from '@renderer/services/toast'
 import { isProviderSettingsListVisibleProvider } from '@renderer/utils/providerSettings'
-import {
-  filterHiddenBuiltInProviders,
-  filterRuntimeVisibleProviders,
-  isHiddenBuiltInProvider
-} from '@renderer/utils/providerVisibility'
+import { filterRuntimeVisibleProviders, isHiddenBuiltInProvider } from '@renderer/utils/providerVisibility'
 import type { Provider } from '@shared/data/types/provider'
 import { canManageProvider } from '@shared/utils/provider'
 
 import { useOvmsSupport } from '../hooks/useOvmsSupport'
-import type { ProviderFilterMode } from './providerFilterMode'
+import { filterProviderList, type ProviderFilterMode } from './providerFilterMode'
 import { getGroupedPresetIds } from './providerGrouping'
 import ProviderListContent, { type ProviderListContentItemState } from './ProviderListContent'
 import ProviderListHeaderFilterMenu from './ProviderListHeaderFilterMenu'
@@ -156,28 +149,11 @@ export default function ProviderList({
     return map
   }, [allModels, searchText])
 
-  const filteredProviders = useMemo(() => {
-    const candidates =
-      filterMode === 'hidden'
-        ? filterHiddenBuiltInProviders(providers, hiddenBuiltInIds)
-        : filterRuntimeVisibleProviders(providers, hiddenBuiltInIds)
-    const keywords = searchText.toLowerCase().split(/\s+/).filter(Boolean)
-    return candidates.filter((provider) => {
-      if (!isProviderSettingsListVisibleProvider(provider)) {
-        return false
-      }
-      if (provider.id === 'ovms' && !isOvmsSupported) {
-        return false
-      }
-      if (filterMode === 'enabled' && !provider.isEnabled) {
-        return false
-      }
-      if (filterMode === 'disabled' && provider.isEnabled) {
-        return false
-      }
-      return matchKeywordsInProvider(keywords, provider, providerModelsIndex?.get(provider.id))
-    })
-  }, [filterMode, hiddenBuiltInIds, isOvmsSupported, providers, providerModelsIndex, searchText])
+  const filteredProviders = useMemo(
+    () =>
+      filterProviderList({ providers, hiddenBuiltInIds, filterMode, isOvmsSupported, searchText, providerModelsIndex }),
+    [filterMode, hiddenBuiltInIds, isOvmsSupported, providers, providerModelsIndex, searchText]
+  )
 
   const providerCounts = useMemo(
     () =>

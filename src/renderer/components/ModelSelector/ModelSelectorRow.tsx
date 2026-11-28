@@ -3,7 +3,7 @@ import type { ComponentPropsWithoutRef, KeyboardEvent, MouseEvent, ReactNode, Re
 import { Button } from '@cherrystudio/ui'
 import { cn } from '@cherrystudio/ui/lib/utils'
 
-export const MODEL_SELECTOR_ROW_CLASS =
+const MODEL_SELECTOR_ROW_CLASS =
   'group relative flex h-8 w-full items-center gap-1 rounded-[10px] px-2 py-1 text-left text-xs transition-colors'
 
 export const MODEL_SELECTOR_ROW_ACTION_BUTTON_CLASS =

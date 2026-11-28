@@ -2,9 +2,10 @@
  * Translate History Service - handles translate history CRUD
  */
 
-import { type SQL, and, eq, or, sql, inArray } from 'drizzle-orm'
+import { type SQL, and, eq, getTableColumns, inArray, or, sql } from 'drizzle-orm'
 
 import { application } from '@application'
+import { translateHistoryMetadataTable } from '@data/db/fork/translateHistoryMetadata'
 import { type InsertTranslateHistoryFileRefRow, translateHistoryFileRefTable } from '@data/db/schemas/fileRelations'
 import { translateHistoryTable } from '@data/db/schemas/translateHistory'
 import type { DbOrTx } from '@data/db/types'
@@ -25,7 +26,17 @@ import { timestampToISO } from './utils/rowMappers'
 
 const logger = loggerService.withContext('DataApi:TranslateHistoryService')
 
-function rowToTranslateHistory(row: typeof translateHistoryTable.$inferSelect): TranslateHistory {
+const historyFields = {
+  ...getTableColumns(translateHistoryTable),
+  modelId: translateHistoryMetadataTable.modelId,
+  cacheKey: translateHistoryMetadataTable.cacheKey
+}
+const historyMetadataJoin = eq(translateHistoryTable.id, translateHistoryMetadataTable.historyId)
+type HistoryMetadata = Pick<typeof translateHistoryMetadataTable.$inferSelect, 'modelId' | 'cacheKey'>
+
+function rowToTranslateHistory(
+  row: typeof translateHistoryTable.$inferSelect & Partial<HistoryMetadata>
+): TranslateHistory {
   return {
     id: row.id,
     kind: TranslateHistoryKindSchema.parse(row.kind),
@@ -33,8 +44,8 @@ function rowToTranslateHistory(row: typeof translateHistoryTable.$inferSelect): 
     targetText: row.targetText,
     sourceLanguage: row.sourceLanguage === null ? null : parsePersistedLangCode(row.sourceLanguage),
     targetLanguage: row.targetLanguage === null ? null : parsePersistedLangCode(row.targetLanguage),
-    modelId: row.modelId as TranslateHistory['modelId'],
-    cacheKey: row.cacheKey,
+    modelId: (row.modelId ?? null) as TranslateHistory['modelId'],
+    cacheKey: row.cacheKey ?? null,
     star: row.star,
     createdAt: timestampToISO(row.createdAt),
     updatedAt: timestampToISO(row.updatedAt)
@@ -130,7 +141,7 @@ export class TranslateHistoryService {
     }
 
     if (query.cacheKey) {
-      filterConditions.push(eq(translateHistoryTable.cacheKey, query.cacheKey))
+      filterConditions.push(eq(translateHistoryMetadataTable.cacheKey, query.cacheKey))
     }
 
     if (query.sourceText) {
@@ -150,8 +161,9 @@ export class TranslateHistoryService {
     const where = conditions.length > 0 ? and(...conditions) : undefined
 
     const rows = db
-      .select()
+      .select(historyFields)
       .from(translateHistoryTable)
+      .leftJoin(translateHistoryMetadataTable, historyMetadataJoin)
       .where(where)
       .orderBy(...ordering.orderBy)
       .limit(limit + 1)
@@ -159,6 +171,7 @@ export class TranslateHistoryService {
     const [{ count }] = db
       .select({ count: sql<number>`count(*)` })
       .from(translateHistoryTable)
+      .leftJoin(translateHistoryMetadataTable, historyMetadataJoin)
       .where(filterConditions.length > 0 ? and(...filterConditions) : undefined)
       .all()
     const pageRows = rows.slice(0, limit)
@@ -175,7 +188,12 @@ export class TranslateHistoryService {
 
   getById(id: string): TranslateHistory {
     const db = application.get('DbService').getDb()
-    const [row] = db.select().from(translateHistoryTable).where(eq(translateHistoryTable.id, id)).limit(1).all()
+    const row = db
+      .select(historyFields)
+      .from(translateHistoryTable)
+      .leftJoin(translateHistoryMetadataTable, historyMetadataJoin)
+      .where(eq(translateHistoryTable.id, id))
+      .get()
 
     if (!row) {
       throw DataApiErrorFactory.notFound('TranslateHistory', id)
@@ -197,35 +215,44 @@ export class TranslateHistoryService {
           })
         : null)
 
-    const [row] = db
-      .insert(translateHistoryTable)
-      .values({
-        // Explicit rather than leaning on the column default: the DataApi POST
-        // surface mints text rows only, `kind='file'` goes through `createFileTx`.
-        kind: 'text',
-        sourceText: dto.sourceText,
-        targetText: dto.targetText,
-        sourceLanguage: dto.sourceLanguage,
-        targetLanguage: dto.targetLanguage,
-        modelId: dto.modelId ?? null,
-        cacheKey
-      })
-      .returning()
-      .all()
+    return db.transaction((tx) => {
+      const row = tx
+        .insert(translateHistoryTable)
+        .values({
+          kind: 'text',
+          sourceText: dto.sourceText,
+          targetText: dto.targetText,
+          sourceLanguage: dto.sourceLanguage,
+          targetLanguage: dto.targetLanguage
+        })
+        .returning()
+        .get()
 
-    if (!row) {
-      throw DataApiErrorFactory.database(new Error('Insert did not return a row'), 'create translate history')
-    }
+      if (!row) {
+        throw DataApiErrorFactory.database(new Error('Insert did not return a row'), 'create translate history')
+      }
 
-    logger.info('Created translate history', { id: row.id })
-    return rowToTranslateHistory(row)
+      const metadata = { modelId: dto.modelId ?? null, cacheKey }
+      if (metadata.modelId !== null || metadata.cacheKey !== null) {
+        tx.insert(translateHistoryMetadataTable)
+          .values({ historyId: row.id, ...metadata })
+          .run()
+      }
+      logger.info('Created translate history', { id: row.id })
+      return rowToTranslateHistory({ ...row, ...metadata })
+    })
   }
 
   update(id: string, dto: UpdateTranslateHistoryDto): TranslateHistory {
     const db = application.get('DbService').getDb()
 
     return db.transaction((tx) => {
-      const [current] = tx.select().from(translateHistoryTable).where(eq(translateHistoryTable.id, id)).limit(1).all()
+      const current = tx
+        .select(historyFields)
+        .from(translateHistoryTable)
+        .leftJoin(translateHistoryMetadataTable, historyMetadataJoin)
+        .where(eq(translateHistoryTable.id, id))
+        .get()
 
       if (!current) {
         throw DataApiErrorFactory.notFound('TranslateHistory', id)
@@ -247,9 +274,9 @@ export class TranslateHistoryService {
       if (dto.targetText !== undefined) updates.targetText = dto.targetText
       if (dto.sourceLanguage !== undefined) updates.sourceLanguage = dto.sourceLanguage
       if (dto.targetLanguage !== undefined) updates.targetLanguage = dto.targetLanguage
-      if (dto.modelId !== undefined) updates.modelId = dto.modelId
       if (dto.star !== undefined) updates.star = dto.star
 
+      let metadata: HistoryMetadata = current
       if (
         dto.sourceText !== undefined ||
         dto.sourceLanguage !== undefined ||
@@ -260,7 +287,7 @@ export class TranslateHistoryService {
         const sourceLanguage = dto.sourceLanguage === undefined ? current.sourceLanguage : dto.sourceLanguage
         const targetLanguage = dto.targetLanguage === undefined ? current.targetLanguage : dto.targetLanguage
         const modelId = dto.modelId === undefined ? current.modelId : dto.modelId
-        updates.cacheKey =
+        const cacheKey =
           sourceLanguage && targetLanguage
             ? createTranslateHistoryCacheKey({
                 sourceText,
@@ -269,6 +296,12 @@ export class TranslateHistoryService {
                 modelId: modelId as TranslateHistory['modelId']
               })
             : null
+        metadata = { modelId, cacheKey }
+        tx.insert(translateHistoryMetadataTable)
+          .values({ historyId: id, ...metadata })
+          .onConflictDoUpdate({ target: translateHistoryMetadataTable.historyId, set: metadata })
+          .run()
+        updates.updatedAt = Date.now()
       }
 
       if (Object.keys(updates).length === 0) {
@@ -287,7 +320,7 @@ export class TranslateHistoryService {
       }
 
       logger.info('Updated translate history', { id, changes: Object.keys(dto) })
-      return rowToTranslateHistory(row)
+      return rowToTranslateHistory({ ...row, modelId: metadata.modelId, cacheKey: metadata.cacheKey })
     })
   }
 

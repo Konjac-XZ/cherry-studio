@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 
 import { application } from '@application'
+import { isCompatibleForkMigrationChain, readAppliedForkChain } from '@data/db/fork/migrations'
 import { isCompatibleRestoreChain } from '@data/db/forkRestoreMigrationChain'
 import { loggerService } from '@logger'
 
@@ -213,6 +214,14 @@ async function promoteStaged(journal: StagedJournal): Promise<void> {
     if (!chainIsBundledPrefix(journal.db.chain)) {
       return expire(ctx, 'journal chain is not a prefix of the bundled migration chain (fork or ahead-of-code DB)')
     }
+    const work = new Database(ctx.workPath, { readonly: true, fileMustExist: true })
+    let forkChainSupported: boolean
+    try {
+      forkChainSupported = isCompatibleForkMigrationChain(readAppliedForkChain(work))
+    } finally {
+      work.close()
+    }
+    if (!forkChainSupported) return expire(ctx, 'unsupported fork schema migration history')
   } catch (error) {
     return expire(ctx, `admission gate failed: ${(error as Error).message}`)
   }

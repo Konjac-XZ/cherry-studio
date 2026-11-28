@@ -1,6 +1,6 @@
 import type { Point } from 'unist'
 
-import type { HtmlArtifactKind } from './plugins/remarkHtmlArtifact'
+import type { HtmlArtifactKind } from '@shared/utils/remarkHtmlArtifact'
 
 export interface StandaloneHtmlArtifact {
   html: string

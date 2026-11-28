@@ -235,6 +235,20 @@ describe('ModelListSyncDrawer', () => {
     expect(screen.queryByText('__ungrouped__')).not.toBeInTheDocument()
   })
 
+  it('keeps exact provider-named groups and derives a family for legacy casing variants', () => {
+    renderDrawer({
+      allModels: [
+        { ...allModels[0], group: 'openai' },
+        { ...allModels[1], group: 'OpenAI' }
+      ],
+      localModels: []
+    })
+
+    expect(screen.getByText('openai')).toBeInTheDocument()
+    expect(screen.getByText('claude')).toBeInTheDocument()
+    expect(screen.queryByText('gpt')).not.toBeInTheDocument()
+  })
+
   it('filters model rows by search text', () => {
     renderDrawer()
 

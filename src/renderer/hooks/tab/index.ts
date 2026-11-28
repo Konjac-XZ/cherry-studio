@@ -1,3 +1,4 @@
+export { resolveTabOpen } from './resolveTabOpen'
 export {
   type CloseConversationTabs,
   CloseConversationTabsContext,

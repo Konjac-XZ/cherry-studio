@@ -1,4 +1,4 @@
-import { Eraser, Languages, ScanLine } from 'lucide-react'
+import { Eraser, ScanLine } from 'lucide-react'
 import mime from 'mime'
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -65,7 +65,6 @@ import {
   isOpenAIWebSearchModel,
   resolveReasoningEffortForModel
 } from '@renderer/utils/model'
-import { coordinateComposerInputTranslation, translateText } from '@renderer/utils/translate'
 import type { ComposerChatTarget, ComposerQueuedMessagePayload } from '@shared/ai/transport'
 import type { KnowledgeBase } from '@shared/data/types/knowledge'
 import type { CherryMessagePart } from '@shared/data/types/message'
@@ -103,6 +102,7 @@ import {
   replaceEditedMessageParts
 } from './chat/messageEditingDraft'
 import { useChatMentionedModels } from './chat/useChatMentionedModels'
+import { useComposerInputTranslation } from './chat/useComposerInputTranslation'
 import { useManualChatCompaction } from './chat/useManualChatCompaction'
 import { useNoteReferenceMentionItems } from './chat/useNoteReferenceMentionItems'
 import {
@@ -133,7 +133,6 @@ const CHAT_MANAGED_TOKEN_KINDS_BEFORE_KNOWLEDGE_RESTORE = [
 ] as const satisfies readonly ComposerDraftToken['kind'][]
 const CHAT_NEW_CONVERSATION_TOOL_ID = 'composer:new-conversation'
 const CHAT_CLEAR_CONTEXT_TOOL_ID = 'composer:clear-context'
-const CHAT_TRANSLATE_INPUT_TOOL_ID = 'composer:translate-input'
 const EMPTY_MODELS: Model[] = []
 const EMPTY_MODEL_IDS: UniqueModelId[] = []
 const openChatMcpStatusPanel = ({
@@ -419,7 +418,6 @@ const ChatComposerInner = ({
   const { updateTopic } = useTopicMutations()
   const [storedSendShortcut] = usePreference('chat.input.send_message_shortcut')
   const sendMessageShortcut = resolveSendShortcut(storedSendShortcut)
-  const [translateInputTargetLanguage] = usePreference('chat.input.translate.target_language')
   const [enableSpellCheck] = usePreference('app.spell_check.enabled')
   const {
     pinnedIds: pinnedToolIds,
@@ -464,7 +462,6 @@ const ChatComposerInner = ({
   }, [editingMessageForCurrentTopic?.editingSessionId, editingReasoning?.index, editingReasoning?.text])
   const { isPending, status: streamStatus, lastCompletedAt } = useTopicStreamStatus(streamScopeKey)
   const [isSending, setIsSending] = useState(false)
-  const [isTranslatingInput, setIsTranslatingInput] = useState(false)
   const [isDirectSending, setIsDirectSending] = useState(false)
   const directSendInFlightRef = useRef(false)
   const releaseFollowupEditRef = useRef<() => void>(() => {})
@@ -490,9 +487,6 @@ const ChatComposerInner = ({
   )
   const quickPanel = useOptionalQuickPanel()
   const isActiveTab = useIsActiveTab()
-  const currentScopeKeyRef = useLatest(streamScopeKey)
-  const isActiveTabRef = useLatest(isActiveTab)
-  const inputTranslationControllerRef = useRef<AbortController | null>(null)
   const rootPanelVisible = Boolean(quickPanel?.isVisible && quickPanel.symbol === ComposerPanelSymbol.Root)
   const knowledgeBasePanelVisible = Boolean(
     quickPanel?.isVisible && quickPanel.symbol === ComposerPanelSymbol.KnowledgeBase
@@ -1233,56 +1227,13 @@ const ChatComposerInner = ({
     }
   }, [actionsRef, chatWrite, clearContextDisabled, t])
 
-  const handleTranslateInput = useCallback(() => {
-    const activeController = inputTranslationControllerRef.current
-    if (activeController) {
-      activeController.abort()
-      return
-    }
-
-    const draft = actionsRef.current.getDraft()
-    if (!draft.text.trim()) return
-
-    const controller = new AbortController()
-    const startedScopeKey = streamScopeKey
-    inputTranslationControllerRef.current = controller
-    setIsTranslatingInput(true)
-
-    const isCurrent = () =>
-      inputTranslationControllerRef.current === controller && currentScopeKeyRef.current === startedScopeKey
-
-    void coordinateComposerInputTranslation({
-      text: draft.text,
-      targetLanguage: translateInputTargetLanguage,
-      signal: controller.signal,
-      translate: (sourceText, targetLanguage, signal) => translateText(sourceText, targetLanguage, undefined, signal),
-      isCurrent,
-      onTranslated: (translatedText) => {
-        actionsRef.current.replaceDraft({ ...draft, text: translatedText })
-        setText(translatedText)
-      },
-      onError: (error) => {
-        logger.warn('Failed to translate composer input', { error, scopeKey: startedScopeKey })
-        toast.error(t('translate.error.failed'))
-      },
-      onSettledFocus: () => {
-        if (!isActiveTabRef.current) return
-        window.requestAnimationFrame(() => {
-          if (currentScopeKeyRef.current === startedScopeKey && isActiveTabRef.current) {
-            actionsRef.current.focus('end')
-          }
-        })
-      }
-    }).finally(() => {
-      if (inputTranslationControllerRef.current !== controller) return
-      inputTranslationControllerRef.current = null
-      setIsTranslatingInput(false)
-    })
-  }, [actionsRef, currentScopeKeyRef, isActiveTabRef, streamScopeKey, t, translateInputTargetLanguage])
-
-  useEffect(() => {
-    return () => inputTranslationControllerRef.current?.abort()
-  }, [streamScopeKey])
+  const { tool: translateInputTool, isTranslating: isTranslatingInput } = useComposerInputTranslation({
+    actionsRef,
+    scopeKey: streamScopeKey,
+    isActiveTab,
+    hasText: Boolean(text.trim()),
+    onTextTranslated: setText
+  })
 
   const rootPanelLeadingItems = useMemo<QuickPanelListItem[]>(() => {
     const items: QuickPanelListItem[] = []
@@ -1361,16 +1312,7 @@ const ChatComposerInner = ({
             }
           ]
         : []),
-      {
-        id: CHAT_TRANSLATE_INPUT_TOOL_ID,
-        label: isTranslatingInput ? t('common.cancel') : t('translate.title'),
-        icon: <Languages size={18} aria-hidden />,
-        disabled: !isTranslatingInput && !text.trim(),
-        customizePlacement: 'leading' as const,
-        requiresPanel: false,
-        availableWithoutModel: true,
-        onSelect: handleTranslateInput
-      },
+      translateInputTool,
       {
         id: ComposerPanelSymbol.McpStatus,
         label: 'MCP',
@@ -1386,12 +1328,10 @@ const ChatComposerInner = ({
       manualCompaction.tool,
       clearContextDisabled,
       handleStartNewContext,
-      handleTranslateInput,
+      translateInputTool,
       hasNewTopicAction,
-      isTranslatingInput,
       newTopicDisabled,
       t,
-      text,
       mcpToolbarActive,
       screenshotEnabled,
       startScreenshot

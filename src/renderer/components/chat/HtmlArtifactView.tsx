@@ -26,7 +26,6 @@ import {
   findVerticalWheelConsumer,
   useScrollRuntimeBoundary
 } from '@renderer/components/chat/messages/list/ScrollOwnershipContext'
-import type { HtmlArtifactKind } from '@renderer/components/chat/messages/markdown/plugins/remarkHtmlArtifact'
 import {
   getMaxPreviewHeight,
   htmlArtifactPreviewRequiresInteractive,
@@ -45,6 +44,7 @@ import { toast } from '@renderer/services/toast'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { getFileNameFromHtmlTitle } from '@renderer/utils/formats'
 import { stripMetaRefresh } from '@renderer/utils/htmlArtifact'
+import type { HtmlArtifactKind } from '@shared/utils/remarkHtmlArtifact'
 
 const HtmlArtifactsPopup = lazy(() => import('@renderer/components/CodeBlockView/HtmlArtifactsPopup'))
 

@@ -4,7 +4,7 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { describe, expect, it } from 'vitest'
 
-import { remarkLiteralAutolinkFix } from '../remarkLiteralAutolinkFix'
+import { remarkLiteralAutolinkFix } from '@shared/utils/remarkLiteralAutolinkFix'
 
 // Parse and transform on one processor: GFM's syntax extensions only act during tokenize,
 // so a tree parsed without them would not contain the literal autolinks at all.

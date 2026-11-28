@@ -1,4 +1,3 @@
-import dayjs from 'dayjs'
 import { ArrowUpRight, MousePointerClick, Sparkle, Target } from 'lucide-react'
 import type { FC, ReactNode } from 'react'
 import { memo, useCallback, useMemo, useState } from 'react'
@@ -11,6 +10,7 @@ import { useTheme } from '@renderer/hooks/useTheme'
 import type { Model } from '@renderer/types/model'
 import { getModelLogoRef } from '@renderer/utils/model'
 import { firstLetter, removeLeadingEmoji } from '@renderer/utils/naming'
+import { formatDateTime } from '@renderer/utils/time'
 
 import {
   useMessageListActions,
@@ -208,7 +208,7 @@ const MessageHeader: FC<Props> = memo(
             )}
             <div
               className={`message-header-info-wrap text-foreground-tertiary flex shrink-0 items-center gap-1 text-[10px] leading-none opacity-0 transition-opacity duration-150 focus-within:opacity-100 no-hover:opacity-100 ${hiddenContentHoverClass}`}>
-              <span>{dayjs(message?.updatedAt ?? message.createdAt).format('YYYY/MM/DD HH:mm')}</span>
+              <span>{formatDateTime(message.updatedAt ?? message.createdAt)}</span>
               {renderConfig.showEstimatedTokens &&
                 isBubbleStyle &&
                 !isAssistantMessage &&

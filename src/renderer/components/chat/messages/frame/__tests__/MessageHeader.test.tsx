@@ -104,6 +104,18 @@ describe('MessageHeader', () => {
     providerState.meta = {}
   })
 
+  it('displays the local date and time of the latest edit, including the year', () => {
+    const message = createMessage('assistant', {
+      createdAt: '2024-12-31T14:08:00',
+      updatedAt: '2025-01-03T09:02:00'
+    })
+    const { rerender } = render(<MessageHeader message={message} />)
+    expect(screen.getByText('2025/01/03 09:02')).toBeInTheDocument()
+
+    rerender(<MessageHeader message={{ ...message, updatedAt: undefined }} />)
+    expect(screen.getByText('2024/12/31 14:08')).toBeInTheDocument()
+  })
+
   it('updates historical author avatars and restores the snapshot after deletion', () => {
     const message = createMessage('assistant', {
       messageSnapshot: { id: 'agent-1', name: 'Original name', emoji: '🎓' }

@@ -51,15 +51,15 @@ describe('shared model capability helpers', () => {
       expect(getEffectiveModelGroup({ ...createModel(), apiModelId: 'hy3', group: undefined })).toBe('openai')
     })
 
-    it('orders groups by first appearance and preserves member order', () => {
+    it('orders numeric group names by first appearance and preserves member order', () => {
       const layout: Model[] = [
-        { ...createModel(), id: 'openai::b-1', apiModelId: 'b-1', group: 'B' },
-        { ...createModel(), id: 'openai::a-1', apiModelId: 'a-1', group: 'A' },
-        { ...createModel(), id: 'openai::b-2', apiModelId: 'b-2', group: 'B' },
-        { ...createModel(), id: 'openai::a-2', apiModelId: 'a-2', group: 'A' }
+        { ...createModel(), id: 'openai::b-1', apiModelId: 'b-1', group: '10' },
+        { ...createModel(), id: 'openai::a-1', apiModelId: 'a-1', group: '2' },
+        { ...createModel(), id: 'openai::b-2', apiModelId: 'b-2', group: '10' },
+        { ...createModel(), id: 'openai::a-2', apiModelId: 'a-2', group: '2' }
       ]
 
-      expect(groupModelsByLayout(layout).map(({ groupName }) => groupName)).toEqual(['B', 'A'])
+      expect(groupModelsByLayout(layout).map(({ groupName }) => groupName)).toEqual(['10', '2'])
       expect(flattenModelsByLayout(layout).map(({ id }) => id)).toEqual([
         'openai::b-1',
         'openai::b-2',

@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/proposed/simplification/2026-11-26-fork-upstream-merge-boundaries.md
+2026-11-26-fork-upstream-merge-boundaries.md: 3289c41aeec6c40a15e9dda9bd33e3e6582e7c5f
+2026-11-26-fork-upstream-merge-boundaries.zh.md: 2c14aa0b598b28f1cc2c6a3bfc3ddd9bd346a7c0

@@ -27,7 +27,7 @@ src/shared/data/
 ├── migration/               # Cross-process v2 migration result/progress types
 ├── preference/              # Preference system type definitions
 │   ├── preferenceTypes.ts   # Core preference types
-│   └── preferenceSchemas.ts # Preference schemas
+│   └── effectivePreferenceSchemas.ts # Combined upstream and fork schema
 ├── presets/                 # App-owned preset catalogs
 └── types/                   # Shared data types
 ```

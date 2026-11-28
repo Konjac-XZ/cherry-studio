@@ -11,7 +11,7 @@ import { validateSender } from '@main/core/security/validateSender'
 import { bootConfigService } from '@main/data/bootConfig'
 import type { BootConfigSchema } from '@shared/data/bootConfig/bootConfigSchemas'
 import type { BootConfigKey } from '@shared/data/bootConfig/bootConfigTypes'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type {
   PreferenceDefaultScopeType,
   PreferenceKeyType,

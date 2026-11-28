@@ -2,23 +2,20 @@ import { type CSSProperties, memo, useEffect, useId, useMemo, useRef } from 'rea
 import { useTranslation } from 'react-i18next'
 import BeatLoader from 'react-spinners/BeatLoader'
 
-import { type MarkdownSource, ScrollArea, Tooltip } from '@cherrystudio/ui'
-import { loggerService } from '@logger'
-import ActionIconButton from '@renderer/components/ActionIconButton'
-import CopyIcon from '@renderer/components/icons/CopyIcon'
+import { type MarkdownSource, ScrollArea } from '@cherrystudio/ui'
 
 import { useMessageDisclosureState } from '../hooks/useMessageDisclosureState'
 import { getDistanceToBottom, getRealBottom } from '../list/scrollGeometry'
 import { VERTICAL_SCROLL_OVERFLOW_TOLERANCE_PX } from '../list/ScrollOwnershipContext'
 import ChatMarkdown from '../markdown/ChatMarkdown'
-import { useMessageListActions, useMessageRenderConfig } from '../MessageListProvider'
+import { useMessageRenderConfig } from '../MessageListProvider'
+import { ThinkingBlockCopyAction } from './ThinkingBlockCopyAction'
 import ThinkingEffect from './ThinkingEffect'
 import { normalizeThinkingPreview, scanThinkingPreview, type ThinkingPreviewScanState } from './thinkingPreview'
 import { useMinimumDisplayDuration } from './useMinimumDisplayDuration'
 import { useScrollAnchor } from './useScrollAnchor'
 
 const THINKING_PREVIEW_MIN_DURATION_MS = 1000
-const logger = loggerService.withContext('ThinkingBlock')
 const THINKING_CONTENT_PANEL_CLASSNAME =
   'mt-1.5 max-h-[min(32rem,60dvh)] overflow-auto rounded-xl bg-muted text-[13px] leading-5 text-muted-foreground'
 
@@ -77,9 +74,7 @@ export const ThinkingBlockContent = memo(({ id, content, isStreaming }: Thinking
 ThinkingBlockContent.displayName = 'ThinkingBlockContent'
 
 const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePreview = false }) => {
-  const { copyText, notifyError } = useMessageListActions()
   const { thoughtAutoCollapse } = useMessageRenderConfig()
-  const { t } = useTranslation()
   const [isExpanded, setIsExpanded] = useMessageDisclosureState(`reasoning:${id}`, !thoughtAutoCollapse)
   const contentId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
@@ -128,17 +123,6 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
     if (previousThoughtAutoCollapse !== thoughtAutoCollapse) setIsExpanded(!thoughtAutoCollapse)
     setPreviousThoughtAutoCollapse(thoughtAutoCollapse)
   }, [previousThoughtAutoCollapse, setIsExpanded, setPreviousThoughtAutoCollapse, thoughtAutoCollapse])
-
-  const handleCopy = async () => {
-    if (!copyText) return
-
-    try {
-      await copyText(content, { successMessage: t('common.copied') })
-    } catch (error) {
-      logger.error('Failed to copy thinking content', error as Error)
-      notifyError?.(t('common.copy_failed'))
-    }
-  }
 
   if (!content) {
     return null
@@ -212,20 +196,7 @@ const ThinkingBlock: React.FC<Props> = ({ id, content, isStreaming, showTitlePre
           className={THINKING_CONTENT_PANEL_CLASSNAME}>
           <ThinkingBlockContent id={id} content={content} isStreaming={isStreaming} />
         </ScrollArea>
-        {isExpanded && copyText && (
-          <div className="absolute top-2 right-2 z-10">
-            <Tooltip content={t('common.copy')} delay={800}>
-              <ActionIconButton
-                aria-label={t('common.copy')}
-                className="size-6 rounded-md text-muted-foreground! hover:text-foreground!"
-                icon={<CopyIcon size={15} />}
-                onClick={() => {
-                  void handleCopy()
-                }}
-              />
-            </Tooltip>
-          </div>
-        )}
+        {isExpanded && <ThinkingBlockCopyAction content={content} />}
       </div>
     </div>
   )

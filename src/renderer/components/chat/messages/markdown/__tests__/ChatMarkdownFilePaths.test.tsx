@@ -4,6 +4,7 @@ import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as CherryStudioUi from '@cherrystudio/ui'
+import { postProcessAssistantReplyParts } from '@shared/utils/assistantReplyPostProcessing'
 
 import ChatMarkdownRuntime from '../ChatMarkdownRuntime'
 
@@ -49,6 +50,26 @@ beforeEach(() => {
 })
 
 describe('ChatMarkdown file paths', () => {
+  it.each(['/', String.raw`\/`, '&#47;'])(
+    'keeps the linked file when its leading slash is written as %s',
+    async (slash) => {
+      const path = '/tmp/中文版SDK.zip'
+      const source = `请打开API附件 ${slash}tmp/中文版SDK.zip 后检查SDK。`
+      const output = postProcessAssistantReplyParts([{ type: 'text', text: source }], {
+        zhMarkdownTextSpacing: true
+      }).text
+      const renderMarkdown = (content: string) => (
+        <ChatMarkdownRuntime block={{ id: 'spaced-file-path', content, status: 'success' }} linkifyFilePaths />
+      )
+      const { rerender } = render(renderMarkdown(source))
+      expect(await screen.findByRole('link', { name: path })).toHaveAttribute('data-file-path', path)
+
+      rerender(renderMarkdown(output))
+      expect(await screen.findByRole('link', { name: path })).toHaveAttribute('data-file-path', path)
+      expect(output).toBe(`请打开 API 附件 ${slash}tmp/中文版SDK.zip 后检查 SDK。`)
+    }
+  )
+
   it('links prose and code paths without changing URLs or trusting spoofed markers', async () => {
     const content = `Open /Users/lee/report.pdf and “/Users/lee/My Project/notes.txt”.
 

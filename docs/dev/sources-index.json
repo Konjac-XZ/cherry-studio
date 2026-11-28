@@ -283,7 +283,7 @@
     },
     {
       "path": "docs/dev/references/data/database-construction.md",
-      "sources": ["migrations/sqlite-drizzle","src/main/data/db/DbService.ts","src/main/data/db/applyMigrations.ts","src/main/data/db/customSqls.ts"]
+      "sources": ["migrations/legacy-fork","migrations/sqlite-drizzle","src/main/data/db/DbService.ts","src/main/data/db/applyForkMigrationCompatibility.ts","src/main/data/db/applyMigrations.ts","src/main/data/db/customSqls.ts","src/main/data/db/fork"]
     },
     {
       "path": "docs/dev/references/data/database-patterns.md",
@@ -299,7 +299,7 @@
     },
     {
       "path": "docs/dev/references/data/preference-schema-guide.md",
-      "sources": ["scripts/data-classify/data/classification.json","scripts/data-classify/data/target-key-definitions.json","scripts/data-classify/scripts/generate-preferences.js","src/shared/data/preference/preferenceTypes.ts"]
+      "sources": ["scripts/data-classify/data/classification.json","scripts/data-classify/data/fork-classification.json","scripts/data-classify/data/fork-target-key-definitions.json","scripts/data-classify/data/target-key-definitions.json","scripts/data-classify/scripts/generate-preferences.js","src/shared/data/preference/effectivePreferenceSchemas.ts","src/shared/data/preference/preferenceTypes.ts"]
     },
     {
       "path": "docs/dev/references/data/preference-usage.md",

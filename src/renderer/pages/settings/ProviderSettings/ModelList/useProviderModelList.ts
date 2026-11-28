@@ -12,8 +12,6 @@ import { PROVIDER_SETTINGS_MODEL_SWR_OPTIONS } from '../hooks/providerSetting/co
 import { applyModelGroupRename } from './modelLayout'
 import {
   calculateModelListDerivedState,
-  countModelsInGroups,
-  groupModelEntries,
   type ModelListCapabilityCounts,
   type ModelListFilter
 } from './modelListDerivedState'
@@ -63,19 +61,6 @@ interface UseProviderModelListArgs {
   providerId: string
   /** Parent-owned coordination input for the single effect of disabling list interactions. */
   disabled?: boolean
-}
-
-type DisplayedSectionState = {
-  /** Ordered pairs rather than a record: see `groupModelEntries`. */
-  groupEntries: ReadonlyArray<readonly [string, Model[]]>
-  displayEnabledModelCount: number
-}
-
-const toGroupSections = (groupEntries: ReadonlyArray<readonly [string, Model[]]>): ModelListGroupSection[] => {
-  return groupEntries.map(([groupName, models]) => ({
-    groupName,
-    items: models.map((model) => ({ model }))
-  }))
 }
 
 const withPrunedModelIds = <T>(entries: Record<string, T>, validIds: Set<string>) => {
@@ -157,15 +142,6 @@ export function useProviderModelList({ providerId, disabled = false }: UseProvid
     setOptimisticDeletedByModelId((current) => withPrunedModelIds(current, validModelIds))
     setOptimisticLayoutModels(null)
   }, [models])
-
-  const displayState = useMemo<DisplayedSectionState>(() => {
-    const groupEntries = groupModelEntries(derivedState.filteredModels)
-
-    return {
-      groupEntries,
-      displayEnabledModelCount: countModelsInGroups(groupEntries)
-    }
-  }, [derivedState.filteredModels])
 
   const openEditModelDrawer = useCallback(
     (model: Model) => {
@@ -318,7 +294,14 @@ export function useProviderModelList({ providerId, disabled = false }: UseProvid
     [layoutModels, onUpdateLayout]
   )
 
-  const enabledSections = useMemo(() => toGroupSections(displayState.groupEntries), [displayState.groupEntries])
+  const enabledSections = useMemo<ModelListGroupSection[]>(
+    () =>
+      groupModelsByLayout(derivedState.filteredModels).map(({ groupName, models }) => ({
+        groupName,
+        items: models.map((model) => ({ model }))
+      })),
+    [derivedState.filteredModels]
+  )
   const pendingModelIds = useMemo(() => new Set(Object.keys(pendingModelIdMap)), [pendingModelIdMap])
   const groupNames = useMemo(
     () => new Set(groupModelsByLayout(layoutModels).map(({ groupName }) => groupName)),
@@ -341,7 +324,7 @@ export function useProviderModelList({ providerId, disabled = false }: UseProvid
     isLoading: isModelsLoading && models.length === 0,
     hasNoModels: derivedState.hasNoModels,
     hasVisibleModels: derivedState.hasVisibleModels,
-    displayEnabledModelCount: displayState.displayEnabledModelCount,
+    displayEnabledModelCount: derivedState.filteredModels.length,
     enabledSections,
     disabled: disabled || isUpdatingLayout,
     reorderDisabled:

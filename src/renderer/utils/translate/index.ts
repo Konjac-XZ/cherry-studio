@@ -38,8 +38,8 @@ export {
   shouldApplyZhMarkdownTextSpacing,
   type TranslationPostProcessorContext,
   type TranslationPostProcessorFeatures
-} from './postProcessors'
+} from '@shared/utils/translationPostProcessors'
 export { normalizeEditedTranslateFontSize, normalizePersistedTranslateFontSize } from './preferences'
 export { createInputScrollHandler, createOutputScrollHandler, handleScrollSync } from './scrollSync'
 export { resolveTranslatePlan, translateText, type TranslateTextOptions } from './translateText'
-export { normalizeZhMarkdownTextSpacing } from './zhMarkdownSpacing'
+export { normalizeZhMarkdownTextSpacing } from '@shared/utils/zhMarkdownSpacing'

@@ -14,7 +14,7 @@ import { CherryTextMetaSchema } from '@shared/data/types/uiParts'
 import { KeyedMessageActivityStore } from '../../hooks/useMessageActivityState'
 import { MessageListProvider } from '../../MessageListProvider'
 import { defaultMessageRenderConfig, type MessageListItem, type MessageListProviderValue } from '../../types'
-import { PartsProvider } from '../MessagePartsContext'
+import { PartsProvider, type TranslationOverlayEntry, TranslationOverlayProvider } from '../MessagePartsContext'
 import type * as ToolBlockGroupModule from '../ToolBlockGroup'
 
 const mockThinkingBlockMounted = vi.hoisted(() => vi.fn())
@@ -2618,6 +2618,33 @@ describe('MessagePartsRenderer', () => {
       expect(screen.getByTestId('mock-attachments')).toHaveAttribute('data-file-name', 'result.pdf')
       expect(await screen.findByTestId('mock-message-video')).toHaveAttribute('data-file-path', '/tmp/result.mp4')
       expect(screen.getByTestId('completed-process-trigger')).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('streams only the translated message with an active overlay and settles when the overlay clears', () => {
+      const streamingMessage = msg({ id: 'msg-translating' })
+      const settledMessage = msg({ id: 'msg-translated' })
+      const streamingTree = renderPartsTree(
+        [{ type: 'data-translation', data: { content: 'Live translation', targetLanguage: 'en-us' } }],
+        streamingMessage
+      )
+      const settledTree = renderPartsTree(
+        [{ type: 'data-translation', data: { content: 'Saved translation', targetLanguage: 'en-us' } }],
+        settledMessage
+      )
+      const tree = (overlay: Record<string, TranslationOverlayEntry>) => (
+        <TranslationOverlayProvider value={overlay}>
+          {streamingTree}
+          {settledTree}
+        </TranslationOverlayProvider>
+      )
+      const view = render(tree({ [streamingMessage.id]: { content: 'Live translation', targetLanguage: 'en-us' } }))
+
+      expect(screen.getByText('Live translation')).toHaveAttribute('data-streaming', 'true')
+      expect(screen.getByText('Saved translation')).toHaveAttribute('data-streaming', 'false')
+
+      view.rerender(tree({}))
+
+      expect(screen.getByText('Live translation')).toHaveAttribute('data-streaming', 'false')
     })
 
     it('removes this message translation through the inline delete when the action is available', () => {

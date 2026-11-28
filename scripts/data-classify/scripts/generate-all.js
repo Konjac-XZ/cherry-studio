@@ -23,6 +23,7 @@ async function generateAll() {
     console.log('🎉 所有代码生成成功！')
     console.log('\n📝 生成的文件:')
     console.log('   - src/shared/data/preference/preferenceSchemas.ts')
+    console.log('   - src/shared/data/preference/forkPreferenceSchemas.ts')
     console.log('   - src/shared/data/bootConfig/bootConfigSchemas.ts')
 
     console.log('\n🔧 下一步操作:')

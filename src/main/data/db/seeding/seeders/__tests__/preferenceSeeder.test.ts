@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { preferenceTable } from '@data/db/schemas/preference'
 import { PreferenceSeeder } from '@data/db/seeding/seeders/preferenceSeeder'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 
 describe('PreferenceSeeder', () => {
   const dbh = setupTestDatabase()

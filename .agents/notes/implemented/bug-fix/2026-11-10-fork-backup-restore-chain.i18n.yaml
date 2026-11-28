@@ -1,5 +1,5 @@
 # Bilingual-pair consistency record (docs/dev/i18n/README.md).
 # After editing either side, update its counterpart and re-record with:
 #   pnpm docs:check-pairing --write .agents/notes/implemented/bug-fix/2026-11-10-fork-backup-restore-chain.md
-2026-11-10-fork-backup-restore-chain.md: c5759a8dd5a3c6d2e6d05da51c77e34d37b24293
-2026-11-10-fork-backup-restore-chain.zh.md: 6e76264bb9ee38dc56e613c5d0763a75001d9f3f
+2026-11-10-fork-backup-restore-chain.md: 304faad3b8d6e971af7c2396cea6d40c6b9ac1f7
+2026-11-10-fork-backup-restore-chain.zh.md: d74a19cc977783c30c87d2b4fef79e2396605515

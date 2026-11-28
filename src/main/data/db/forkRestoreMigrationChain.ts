@@ -9,8 +9,13 @@ export const RETIRED_FORK_0030: AppliedMigration = {
   folderMillis: 1793695489243,
   hash: FORK_TRANSLATION_MIGRATION_HASH
 }
+export const RETIRED_FORK_0042: AppliedMigration = {
+  folderMillis: 1795694400000,
+  hash: '03beefe634ffec8526371878556b8e131bed2a4cce813bf79cc12d97f10f3154'
+}
 export const UPSTREAM_KNOWLEDGE_ORDER_WHEN = 1791545804060
 export const UPSTREAM_SKILL_MIRROR_WHEN = 1793181295484
+export const UPSTREAM_AGENT_SESSION_REPLY_LINK_WHEN = 1795002061126
 
 // Retired personal previews left these receipts in databases supported by applyForkMigrationCompatibility.
 const RETIRED_RECEIPTS: readonly AppliedMigration[] = [
@@ -28,6 +33,10 @@ const SKIPPED_UPSTREAM_RECEIPTS: readonly AppliedMigration[] = [
   { folderMillis: 1787387094750, hash: '1868e1058d8d42b0b4cd8ad4431edd0eeefc956dd4945bdff8ee74ee2d509433' },
   { folderMillis: 1788332276777, hash: '8ad4ea9be87df34972cb68d6086c3c1edd682d7f2de9a27cd70a09739ec2fe3d' }
 ]
+
+export function containsPersonalPreviewReceipt(chain: readonly AppliedMigration[]): boolean {
+  return chain.some((item) => RETIRED_RECEIPTS.some((retired) => matches(item, retired)))
+}
 
 /** Accept the bundled chain and the known released fork and personal-preview histories. */
 export function isCompatibleRestoreChain(
@@ -48,13 +57,15 @@ export function isCompatibleRestoreChain(
 function matchesRetiredFork(chain: readonly AppliedMigration[], expected: readonly AppliedMigration[]): boolean {
   const retired = chain.at(-1)
   if (!retired) return false
-  for (const [receipt, skippedWhen] of [
-    [RETIRED_FORK_0027, UPSTREAM_KNOWLEDGE_ORDER_WHEN],
-    [RETIRED_FORK_0030, UPSTREAM_SKILL_MIRROR_WHEN]
+  for (const [receipt, upstreamWhen, includeUpstream] of [
+    [RETIRED_FORK_0027, UPSTREAM_KNOWLEDGE_ORDER_WHEN, false],
+    [RETIRED_FORK_0030, UPSTREAM_SKILL_MIRROR_WHEN, false],
+    [RETIRED_FORK_0042, UPSTREAM_AGENT_SESSION_REPLY_LINK_WHEN, true]
   ] as const) {
     if (!matches(retired, receipt)) continue
-    const end = expected.findIndex((item) => item.folderMillis === skippedWhen)
-    return end >= 0 && chain.length === end + 1 && isPrefix(chain.slice(0, -1), expected)
+    const index = expected.findIndex((item) => item.folderMillis === upstreamWhen)
+    const beforeReceipt = index + Number(includeUpstream)
+    return index >= 0 && chain.length === beforeReceipt + 1 && isPrefix(chain.slice(0, -1), expected)
   }
   return false
 }

@@ -237,46 +237,34 @@ it.each(['about:blank', 'file:///workspace/preview.html'])(
   }
 )
 
-it('opens the background page in a fresh top-level tab while retaining the sidebar pages', async () => {
+it('opens the background page in a top-level tab while retaining the sidebar pages', async () => {
   const user = userEvent.setup()
   const url = 'https://example.com/docs?q=a%26b#section'
   page(url, 'Docs')
   const selected = page('https://example.com/app', 'Preview')
   setup()
   fireEvent.contextMenu(screen.getByRole('tab', { name: 'Docs' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Open in new tab' }))
+  const openInTab = await screen.findByRole('menuitem', { name: 'Open in new tab' })
+  expect(screen.queryByRole('menuitem', { name: 'Open in New Window' })).not.toBeInTheDocument()
+  await user.click(openInTab)
   await waitFor(() =>
     expect(navigation.opened).toEqual([
-      { url: `/app/browser?${new URLSearchParams({ url })}`, options: { title: 'Docs', forceNew: true } }
+      { url: `/app/browser?${new URLSearchParams({ url })}`, options: { title: 'Docs' } }
     ])
   )
   expect(runtime.get('conversation')?.pageId).toBe(selected)
   expect(runtime.getPages('conversation')).toHaveLength(2)
 })
 
-it.each([
-  ['Open in New Window', 'tab.detach'],
-  ['Open in external browser', 'system.shell.open_external_website']
-])('routes %s to the right-clicked page while retaining its guest', async (label, route) => {
+it('opens the right-clicked page in an external browser while retaining its guest', async () => {
   const user = userEvent.setup()
   const url = 'https://example.com/docs?lang=zh#section'
   const docs = page(url, 'Docs')
   const selected = page('https://example.com/app', 'Preview')
   setup()
   fireEvent.contextMenu(screen.getByRole('tab', { name: 'Docs' }))
-  await user.click(await screen.findByRole('menuitem', { name: label }))
-  await waitFor(() =>
-    expect(window.api.ipcApi.request).toHaveBeenCalledWith(
-      route,
-      route === 'tab.detach'
-        ? expect.objectContaining({
-            url: `/app/browser?${new URLSearchParams({ url })}`,
-            title: 'Docs',
-            type: 'route'
-          })
-        : url
-    )
-  )
+  await user.click(await screen.findByRole('menuitem', { name: 'Open in external browser' }))
+  await waitFor(() => expect(window.api.ipcApi.request).toHaveBeenCalledWith('system.shell.open_external_website', url))
   expect(runtime.get('conversation')?.pageId).toBe(selected)
   expect(runtime.get('conversation', docs)).toBeDefined()
 })

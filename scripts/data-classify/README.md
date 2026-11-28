@@ -6,6 +6,7 @@ This tool owns the source definitions for Preference and BootConfig schemas. It 
 
 - `data/classification.json`: legacy keys classified by target data system, including simple Preference and BootConfig definitions.
 - `data/target-key-definitions.json`: complex mappings and new product Preference keys without a v1 source.
+- `data/fork-classification.json` and `data/fork-target-key-definitions.json`: fork additions, overrides, and exclusions.
 - `scripts/generate-boot-config.js`: additional BootConfig definitions in `MANUAL_BOOT_CONFIG_ITEMS`.
 
 ## Generate
@@ -18,10 +19,13 @@ pnpm data:generate
 
 To run an individual generator, use `npm run generate:preferences` or `generate:boot-config` in this directory.
 
-The pipeline writes these two files; edit the sources above rather than these outputs:
+Edit the sources above and regenerate these outputs:
 
-- `src/shared/data/preference/preferenceSchemas.ts`
+- `src/shared/data/preference/preferenceSchemas.ts`, generated from the upstream inputs
+- `src/shared/data/preference/forkPreferenceSchemas.ts`, containing the fork differences
 - `src/shared/data/bootConfig/bootConfigSchemas.ts`
+
+Runtime code reads combined defaults and types through `effectivePreferenceSchemas.ts`.
 
 After generation, inspect the diff. A relocation must preserve keys, types, defaults. Run `pnpm lint` and the tests covering any intended schema behavior change.
 

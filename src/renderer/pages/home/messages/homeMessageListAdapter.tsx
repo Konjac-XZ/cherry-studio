@@ -49,10 +49,6 @@ import type { ChatCompactionBoundary } from '@renderer/types/message'
 import type { ExportMessagesToObsidian } from '@renderer/types/messageExport'
 import type { Topic } from '@renderer/types/topic'
 import { formatErrorMessageWithPrefix, isAbortError } from '@renderer/utils/error'
-import {
-  ASSISTANT_REPLY_BEAUTIFY_SETTINGS,
-  postProcessAssistantReplyParts
-} from '@renderer/utils/message/assistantReplyPostProcessing'
 import { createComposerRichClipboardContentFromParts } from '@renderer/utils/message/composerClipboard'
 import { getComposerTextFromParts } from '@renderer/utils/message/composerTokens'
 import { isVisionModel } from '@renderer/utils/model'
@@ -61,6 +57,10 @@ import type { TranslateLangCode } from '@shared/data/preference/preferenceTypes'
 import type { CherryMessagePart, CherryUIMessage } from '@shared/data/types/message'
 import { createUniqueModelId, type Model as SharedModel, type UniqueModelId } from '@shared/data/types/model'
 import type { DoctorSubjectRef } from '@shared/types/doctor'
+import {
+  ASSISTANT_REPLY_BEAUTIFY_SETTINGS,
+  postProcessAssistantReplyParts
+} from '@shared/utils/assistantReplyPostProcessing'
 import { isNonChatModel } from '@shared/utils/model'
 
 import {

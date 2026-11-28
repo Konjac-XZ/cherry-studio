@@ -26,6 +26,7 @@ import { providerService } from '@main/data/services/ProviderService'
 import { topicNamingService } from '@main/services/TopicNamingService'
 import { compactionAnchorChunkId, type CompactionAnchorData, type CompactionSink } from '@shared/ai/compaction'
 import { aiStreamAdmissionReasons, applyApprovalDecisions } from '@shared/ai/transport'
+import type { AssistantSettings } from '@shared/data/types/assistant'
 import type { ContextSettingsOverride } from '@shared/data/types/contextSettings'
 import {
   type AssistantTurnOptions,
@@ -37,6 +38,10 @@ import {
 import type { Model } from '@shared/data/types/model'
 import { parseUniqueModelId, type UniqueModelId } from '@shared/data/types/model'
 import { getKnowledgeBaseIdsFromParts, hasClearContextPart } from '@shared/data/types/uiParts'
+import {
+  isAssistantReplyPostProcessingEnabled,
+  postProcessAssistantReplyParts
+} from '@shared/utils/assistantReplyPostProcessing'
 
 import { resolveMinContextWindow } from '../../contextBuild/resolveContextWindow'
 import { resolveInputRoom } from '../../contextBuild/resolveInputRoom'
@@ -48,7 +53,11 @@ import { wrapSteerReminder } from '../../steerReminder'
 import { resolveModelTokenDialect, type TokenDialect } from '../../tokens/dialect'
 import type { AiStreamRequest } from '../../types'
 import { AiStreamAdmissionError } from '../admission'
-import { PersistenceListener } from '../listeners/PersistenceListener'
+import {
+  PersistenceListener,
+  type PersistenceListenerOptions,
+  prepareTerminalMessage
+} from '../listeners/PersistenceListener'
 import { TraceFlushListener } from '../listeners/TraceFlushListener'
 import { MessageServiceBackend } from '../persistence/backends/MessageServiceBackend'
 import type { CherryUIMessage, StreamListener } from '../types'
@@ -102,12 +111,23 @@ function resolveAssistantIdentity(assistantId: string | undefined) {
  * the two lanes stay on the same effective settings. Missing/deleted assistant
  * (incl. agent-session agentIds) degrades to "inherit globals".
  */
-function resolveAssistantContextOverride(assistantId: string | undefined): ContextSettingsOverride | null | undefined {
+function resolveAssistantSettings(assistantId: string | undefined): AssistantSettings | undefined {
   if (!assistantId) return undefined
   try {
-    return assistantDataService.getById(assistantId).settings.contextSettings
+    return assistantDataService.getById(assistantId).settings
   } catch {
     return undefined
+  }
+}
+
+function createReplyPreparer(settings: AssistantSettings | undefined): PersistenceListenerOptions['prepareMessage'] {
+  if (!isAssistantReplyPostProcessingEnabled(settings)) return undefined
+
+  return (message, status) => {
+    if (status !== 'success') return undefined
+    const prepared = prepareTerminalMessage(message, status)
+    const processed = postProcessAssistantReplyParts(prepared.parts, settings)
+    return processed.changed ? { ...prepared, parts: processed.parts } : prepared
   }
 }
 
@@ -436,7 +456,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
 
       // 1 subscriber + N per-model persistence listeners. Auto-rename attaches
       // to the first backend only so it fires once for multi-model turns.
-      const contextSettingsOverride = resolveAssistantContextOverride(assistantId)
+      const assistantSettings = resolveAssistantSettings(assistantId)
+      const contextSettingsOverride = assistantSettings?.contextSettings
       const listeners: StreamListener[] = [subscriber]
       for (let i = 0; i < assistantPlaceholders.length; i++) {
         const { model, placeholder } = assistantPlaceholders[i]
@@ -445,6 +466,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           new PersistenceListener({
             topicId: req.topicId,
             modelId: model.id,
+            prepareMessage: createReplyPreparer(assistantSettings),
             backend: new MessageServiceBackend({
               assistantMessageId: placeholder.id,
               turnOptions,
@@ -558,7 +580,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       serviceTier: req.serviceTier ?? target.data.turnOptions?.serviceTier,
       fastMode: req.fastMode ?? target.data.turnOptions?.fastMode ?? false
     }
-    const contextSettingsOverride = resolveAssistantContextOverride(assistantId)
+    const assistantSettings = resolveAssistantSettings(assistantId)
+    const contextSettingsOverride = assistantSettings?.contextSettings
     const containerTraceId = topicService.ensureTraceId(req.topicId)
     const turnRootSpans = startTurnRootSpans(req.topicId, req.trigger, [model], containerTraceId)
     const [{ span: rootSpan }] = turnRootSpans
@@ -611,6 +634,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         new PersistenceListener({
           topicId: req.topicId,
           modelId: model.id,
+          prepareMessage: createReplyPreparer(assistantSettings),
           backend: new MessageServiceBackend({
             assistantMessageId: target.id,
             turnOptions,
@@ -693,12 +717,14 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         status: 'pending'
       })
 
-      const contextSettingsOverride = resolveAssistantContextOverride(assistantId)
+      const assistantSettings = resolveAssistantSettings(assistantId)
+      const contextSettingsOverride = assistantSettings?.contextSettings
       const listeners: StreamListener[] = [
         subscriber,
         new PersistenceListener({
           topicId: req.topicId,
           modelId: model.id,
+          prepareMessage: createReplyPreparer(assistantSettings),
           backend: new MessageServiceBackend({
             assistantMessageId: anchor.id,
             turnOptions: anchor.data.turnOptions,
@@ -794,12 +820,14 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       })
       const placeholder = placeholders[0]
 
-      const contextSettingsOverride = resolveAssistantContextOverride(assistantId)
+      const assistantSettings = resolveAssistantSettings(assistantId)
+      const contextSettingsOverride = assistantSettings?.contextSettings
       const listeners: StreamListener[] = [
         subscriber,
         new PersistenceListener({
           topicId: req.topicId,
           modelId: model.id,
+          prepareMessage: createReplyPreparer(assistantSettings),
           backend: new MessageServiceBackend({
             assistantMessageId: placeholder.id,
             turnOptions,

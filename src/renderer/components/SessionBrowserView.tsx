@@ -16,7 +16,6 @@ import type { WebviewAnnotationSavedPayload } from '@renderer/components/Webview
 import { WebviewImportBanner } from '@renderer/components/WebviewImportBanner'
 import { useOptionalTabsContext } from '@renderer/hooks/tab'
 import { useWindowFrame } from '@renderer/hooks/useWindowFrame'
-import { ipcApi } from '@renderer/ipc'
 import {
   agentBrowserRuntimeService,
   type AgentBrowserRuntimeService
@@ -79,16 +78,11 @@ export function SessionBrowserView({
     const page = browserRuntime.get(sessionId, pageId)
     if (!page) return []
     const pages = browserRuntime.getPages(sessionId)
-    const openElsewhere = (destination: 'tab' | 'window') => {
+    const openInTab = () => {
       const current = browserRuntime.get(sessionId, pageId)
       if (!current) return
-      const url = `/app/browser?${new URLSearchParams({ url: current.url })}`
-      if (destination === 'window') {
-        void ipcApi
-          .request('tab.detach', { id: crypto.randomUUID(), url, title: title(current), type: 'route' })
-          .catch((error) => logger.error('Failed to open browser tab in a new window', error))
-      } else if (tabs && frame.mode === 'embedded') {
-        tabs.openTab(url, { title: title(current), forceNew: true })
+      if (tabs && frame.mode === 'embedded') {
+        tabs.openTab(`/app/browser?${new URLSearchParams({ url: current.url })}`, { title: title(current) })
       } else {
         openRoute('/app/browser', { url: current.url })
       }
@@ -105,13 +99,7 @@ export function SessionBrowserView({
         type: 'item',
         id: 'browser.tab.open-new-tab',
         label: t('common.open_in_new_tab'),
-        onSelect: () => openElsewhere('tab')
-      },
-      {
-        type: 'item',
-        id: 'browser.tab.open-new-window',
-        label: t('tab.open_in_new_window'),
-        onSelect: () => openElsewhere('window')
+        onSelect: openInTab
       },
       {
         type: 'item',

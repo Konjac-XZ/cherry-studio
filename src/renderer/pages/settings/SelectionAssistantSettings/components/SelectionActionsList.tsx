@@ -6,7 +6,7 @@ import SelectionToolbarView from '@renderer/components/selection/SelectionToolba
 import { SettingDivider, SettingGroup } from '@renderer/components/SettingsPrimitives'
 import { useExitPresence } from '@renderer/hooks/useExitPresence'
 import { useTheme } from '@renderer/hooks/useTheme'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type { SelectionActionItem } from '@shared/data/preference/preferenceTypes'
 import {
   type AskAgentSelectionAction,

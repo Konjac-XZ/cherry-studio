@@ -342,9 +342,11 @@ function DetachHomeControls() {
   const { detachTab, tabs } = useTabsContext()
   return (
     <>
-      <button type="button" onClick={() => detachTab('home')}>
-        Detach home
-      </button>
+      {detachTab && (
+        <button type="button" onClick={() => detachTab('home')}>
+          Detach home
+        </button>
+      )}
       <div data-testid="detach-tab-ids">{tabs.map((tab) => tab.id).join(',')}</div>
     </>
   )
@@ -812,14 +814,14 @@ describe('TabsProvider', () => {
     expect(ids).toEqual(['home'])
   })
 
-  it('keeps the application page in place when legacy callers request detachment', () => {
+  it('keeps the application page in place without offering a detach action', () => {
     render(
       <TabsProvider initialDefaultTab={HOME_TAB} includePinnedTabs={false}>
         <DetachHomeControls />
       </TabsProvider>
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Detach home' }))
+    expect(screen.queryByRole('button', { name: 'Detach home' })).not.toBeInTheDocument()
     expect(screen.getByTestId('detach-tab-ids')).toHaveTextContent('home')
   })
 

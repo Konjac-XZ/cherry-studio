@@ -1,7 +1,7 @@
 import { DefaultBootConfig } from '@shared/data/bootConfig/bootConfigSchemas'
 import type { BootConfigKey } from '@shared/data/bootConfig/bootConfigTypes'
 
-import { DefaultPreferences } from './preferenceSchemas'
+import { DefaultPreferences } from './effectivePreferenceSchemas'
 import type { PreferenceKeyType, UnifiedPreferenceKeyType, UnifiedPreferenceType } from './preferenceTypes'
 
 export const BOOT_CONFIG_PREFIX = 'BootConfig.'

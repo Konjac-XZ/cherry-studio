@@ -2,13 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@shared/data/types/model'
 
-import {
-  applyModelFilters,
-  calculateModelListDerivedState,
-  countModelsInGroups,
-  groupModelEntries,
-  groupModels
-} from '../modelListDerivedState'
+import { applyModelFilters, calculateModelListDerivedState } from '../modelListDerivedState'
 
 const models = [
   {
@@ -54,77 +48,6 @@ const models = [
 ] as any[]
 
 describe('modelListDerivedState', () => {
-  it('keeps numeric group names in the user-defined display order', () => {
-    const groupedModels = ['10', '2', '10'].map((group, index) => ({
-      ...models[0],
-      id: `openai::model-${index}`,
-      group
-    }))
-    const entries = groupModelEntries(groupedModels)
-
-    expect(entries.map(([name]) => name)).toEqual(['10', '2'])
-    expect(entries[0][1].map((model) => model.id)).toEqual(['openai::model-0', 'openai::model-2'])
-  })
-  it('groups filtered models by first appearance and explicit group', () => {
-    const groups = groupModels(applyModelFilters(models as any, '', 'all'))
-
-    expect(Object.keys(groups)).toEqual(['chat', 'vision', 'embedding', 'rerank'])
-    expect(countModelsInGroups(groups)).toBe(5)
-  })
-
-  it('uses explicit model groups before derived model id groups', () => {
-    const groupedModels = [
-      {
-        id: 'provider::openai/gpt-4o',
-        apiModelId: 'openai/gpt-4o',
-        name: 'GPT 4o',
-        providerId: 'provider',
-        group: 'provider-group',
-        capabilities: [],
-        isEnabled: true
-      },
-      {
-        id: 'provider::deepseek-v3',
-        apiModelId: 'deepseek-v3',
-        name: 'DeepSeek V3',
-        providerId: 'provider',
-        group: 'aihubmix',
-        capabilities: [],
-        isEnabled: true
-      }
-    ]
-
-    expect(Object.keys(groupModels(groupedModels as any))).toEqual(['provider-group', 'aihubmix'])
-  })
-
-  it('treats provider-id groups as explicit after storage normalization', () => {
-    const groupedModels = [
-      {
-        id: 'opencode::deepseek-v4-pro',
-        apiModelId: 'deepseek-v4-pro',
-        name: 'DeepSeek V4 Pro',
-        providerId: 'opencode',
-        group: 'opencode',
-        capabilities: [],
-        isEnabled: true
-      },
-      {
-        id: 'opencode::gpt-5.6-sol',
-        apiModelId: 'gpt-5.6-sol',
-        name: 'GPT 5.6 Sol',
-        providerId: 'opencode',
-        group: 'Featured',
-        capabilities: [],
-        isEnabled: true
-      }
-    ]
-
-    const groups = groupModels(groupedModels as any, false, { preferModelGroup: true })
-
-    expect(groups.opencode.map((model) => model.id)).toEqual(['opencode::deepseek-v4-pro'])
-    expect(groups.Featured.map((model) => model.id)).toEqual(['opencode::gpt-5.6-sol'])
-  })
-
   it('applies search text and capability filters together', () => {
     expect(applyModelFilters(models as any, 'alpha', 'all').map((model) => model.id)).toEqual([
       'openai::reasoning-free',
@@ -202,11 +125,6 @@ describe('modelListDerivedState', () => {
     expect(applyModelFilters(searchModels as any, 'dsv', 'all').map((model) => model.id)).toEqual([
       'siliconflow::deepseek-v3',
       'siliconflow::funaudio-cosyvoice'
-    ])
-
-    expect(Object.keys(groupModels(applyModelFilters(searchModels as any, 'dsv', 'all'), true))).toEqual([
-      'Pro',
-      'FunAudioLLM'
     ])
   })
 

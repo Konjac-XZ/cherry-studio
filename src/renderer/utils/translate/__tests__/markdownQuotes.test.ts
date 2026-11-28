@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizeEnMarkdownStraightQuotes, normalizeZhCnMarkdownQuotes } from '../postProcessors'
+import { normalizeEnMarkdownStraightQuotes, normalizeZhCnMarkdownQuotes } from '@shared/utils/translationPostProcessors'
 
 describe('translate Markdown quote normalization', () => {
   describe('normalizeZhCnMarkdownQuotes', () => {

@@ -1404,7 +1404,7 @@ describe('ChatContent', () => {
     })
   })
 
-  it('runs reply processing and presentation cleanup once at the successful terminal boundary', async () => {
+  it('auto-copies the persisted formatted reply and only writes presentation cleanup on success', async () => {
     mockAssistantSettings.current = {
       enableWebSearch: false,
       autoCopy: true,
@@ -1447,7 +1447,7 @@ describe('ChatContent', () => {
       if (path === `/messages/${assistant.id}`) {
         return {
           id: assistant.id,
-          data: { parts: [{ type: 'text', text: '他说 "hello世界"。' }] }
+          data: { parts: [{ type: 'text', text: '他说“hello 世界”。' }] }
         } as never
       }
       return {
@@ -1468,7 +1468,7 @@ describe('ChatContent', () => {
     act(() => {
       finish!('provider::model', {
         attemptId: 1,
-        message: { ...assistant, parts: [{ type: 'text', text: '他说 "hello世界"。' }] },
+        message: { ...assistant, parts: [{ type: 'text', text: '他说 "hello世界"' }] },
         isAbort: false,
         isError: false
       })
@@ -1476,9 +1476,6 @@ describe('ChatContent', () => {
 
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('他说“hello 世界”。')
-      expect(dataApiService.patch).toHaveBeenCalledWith(`/messages/${assistant.id}`, {
-        body: { data: { parts: [{ type: 'text', text: '他说“hello 世界”。' }] } }
-      })
       expect(dataApiService.patch).toHaveBeenCalledWith(`/messages/${user.id}`, {
         body: {
           data: {
@@ -1488,6 +1485,8 @@ describe('ChatContent', () => {
         }
       })
     })
+    expect(dataApiService.patch).toHaveBeenCalledTimes(1)
+    expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1)
     expect(refresh).toHaveBeenCalled()
   })
 

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 
 import type { Model, UniqueModelId } from '@shared/data/types/model'
 
-import type { ModelGroups, ModelListCapabilityCounts, ModelListCapabilityFilter } from './modelListDerivedState'
-import { applyModelFilters, getCapabilityModelCounts, groupModels } from './modelListDerivedState'
+import { groupModelsForSyncPreview, type ModelGroups } from './grouping'
+import type { ModelListCapabilityCounts, ModelListCapabilityFilter } from './modelListDerivedState'
+import { applyModelFilters, getCapabilityModelCounts } from './modelListDerivedState'
 
 type ModelListSyncFilter = ModelListCapabilityFilter | 'stale'
 
@@ -26,7 +27,7 @@ export function useModelListSyncView({ models, staleModelIds = [], resetKey }: U
     return applyModelFilters(searchedModels, '', actualFilter)
   }, [actualFilter, searchedModels, staleModelIdSet])
   const filteredGroups = useMemo<ModelGroups>(
-    () => groupModels(filteredModels, Boolean(searchText.trim()), { preferModelGroup: true }),
+    () => groupModelsForSyncPreview(filteredModels, Boolean(searchText.trim())),
     [filteredModels, searchText]
   )
   const typeCounts = useMemo<ModelListCapabilityCounts>(

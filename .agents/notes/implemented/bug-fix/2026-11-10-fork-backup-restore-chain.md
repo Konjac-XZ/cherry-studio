@@ -14,6 +14,8 @@ Both gates use `forkRestoreMigrationChain.ts`. Accept a prefix of either the bun
 
 The 2.2.3 bundle also recognizes the released fork 0027 and 0030 receipts at their exact positions. Before Drizzle advances, migration compatibility applies the missing upstream SQL and records its receipt. Migration 0042 preserves existing glossary data and model groups for those releases and retires the two exact fork receipts.
 
+The follow-up [fork boundary change](../../proposed/simplification/2026-11-26-fork-upstream-merge-boundaries.md) also recognizes the released fork 0042 receipt. Upgrade moves translation metadata and retires the exact legacy fork receipts before upstream migration. Backup admission validates the separate fork receipt when present.
+
 ## Alternatives considered
 
 - Matching application versions alone allows incompatible schemas with identical release labels.

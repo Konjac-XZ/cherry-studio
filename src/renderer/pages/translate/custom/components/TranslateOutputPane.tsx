@@ -9,16 +9,17 @@ import { useIsCodeFenceIncomplete } from 'streamdown'
 import { defaultMarkdownPlugins, ScrollArea, StreamingMarkdown, withMath } from '@cherrystudio/ui'
 import { CodeBlockView } from '@renderer/components/CodeBlockView/CodeBlockView'
 import { getNodeText } from '@renderer/utils/reactNodeText'
-import { remarkLatexMath } from '@renderer/utils/remarkLatexMath'
-import { copySelectionAsSemanticHtml } from '@renderer/utils/selectionClipboard'
 import { getJsonStructureForDisplay, type JsonStructureCopySeparator } from '@renderer/utils/translate'
+import { remarkLatexMath } from '@shared/utils/remarkLatexMath'
+import { remarkLiteralAutolinkFix } from '@shared/utils/remarkLiteralAutolinkFix'
 
 import FloatingActionBar from '../../components/FloatingActionBar'
 import JsonStructureView from '../../components/JsonStructureView'
+import { TranslationOutputContent } from '../../components/TranslationOutputContent'
 import { useCopyTranslationImage } from '../../components/useCopyTranslationImage'
 
 const markdownPlugins = { ...defaultMarkdownPlugins, math: withMath({ singleDollar: true }) }
-const remarkPlugins = [remarkLatexMath]
+const remarkPlugins = [remarkLiteralAutolinkFix, remarkLatexMath]
 type MarkdownCodeProps = JSX.IntrinsicElements['code'] & ExtraProps
 
 const TranslateMarkdownCode = ({ children: rawChildren, className, node: _node }: MarkdownCodeProps) => {
@@ -96,11 +97,10 @@ const TranslateOutputPane = ({
         orientation="both"
         viewportProps={{ ref, onScroll, style: { fontSize }, className: 'selectable overflow-x-auto' }}
         className="min-h-0 flex-1 text-base leading-relaxed">
-        <div
+        <TranslationOutputContent
           ref={captureRef}
-          data-ui="translate.output-content"
           className="flex min-h-full flex-col px-[21px] py-[15px] text-foreground"
-          onCopy={jsonStructure ? undefined : (event) => copySelectionAsSemanticHtml(event, !enableMarkdown)}>
+          selectionCopy={contentKind === 'json' ? 'native' : contentKind}>
           {translating && !translatedContent ? (
             <div className="flex items-center gap-2 text-muted-foreground">
               <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
@@ -129,7 +129,7 @@ const TranslateOutputPane = ({
           ) : (
             <div className="select-none text-muted-foreground">{t('translate.output.placeholder')}</div>
           )}
-        </div>
+        </TranslationOutputContent>
       </ScrollArea>
       <div className="flex shrink-0 items-center justify-end px-3 pt-1 pb-2">
         <span className="text-foreground-tertiary text-xs tabular-nums">

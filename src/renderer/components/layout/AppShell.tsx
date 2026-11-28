@@ -62,8 +62,19 @@ const AppShellContent = () => {
       window.removeEventListener('drop', handleWindowDrop)
     }
   }, [openFilePreviewTab])
-  const { tabs, activeTabId, setActiveTab, closeTab, closeTabs, updateTab, reorderTabs, pinTab, unpinTab, openTab } =
-    useTabs()
+  const {
+    tabs,
+    activeTabId,
+    setActiveTab,
+    closeTab,
+    closeTabs,
+    updateTab,
+    reorderTabs,
+    pinTab,
+    unpinTab,
+    detachTab,
+    openTab
+  } = useTabs()
   const activeTab = useMemo(() => tabs.find((tab) => tab.id === activeTabId), [activeTabId, tabs])
   const canCycleTabs = tabs.length > 1 && !!activeTab
   const canCloseTab = !!activeTab
@@ -99,6 +110,14 @@ const AppShellContent = () => {
     if (isSettingsTabActive) return
     void GlobalSearchPopup.show()
   }, [isSettingsTabActive])
+
+  const handleDetachTab = useCallback(
+    (id: string) => {
+      const tab = tabs.find((candidate) => candidate.id === id)
+      detachTab?.(id, isSettingsPath(tab?.url) ? previousWorkspaceTabIdRef.current : undefined)
+    },
+    [detachTab, tabs]
+  )
 
   // Pinned tabs join the same flat cycle, matching Chrome / VS Code Ctrl+Tab.
   const cycleTab = useCallback(
@@ -218,6 +237,7 @@ const AppShellContent = () => {
       reorderTabs={reorderTabs}
       pinTab={pinTab}
       unpinTab={unpinTab}
+      detachTab={detachTab ? handleDetachTab : undefined}
       openTab={openTab}
     />
   )

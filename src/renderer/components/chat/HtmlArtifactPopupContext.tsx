@@ -1,6 +1,6 @@
 import { createContext, lazy, type ReactNode, Suspense, use, useCallback, useMemo, useState } from 'react'
 
-import type { HtmlArtifactKind } from '@renderer/components/chat/messages/markdown/plugins/remarkHtmlArtifact'
+import type { HtmlArtifactKind } from '@shared/utils/remarkHtmlArtifact'
 
 export interface HtmlArtifactPopupSession {
   artifactId: string

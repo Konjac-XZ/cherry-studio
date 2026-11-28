@@ -90,9 +90,6 @@ function Controls() {
       <button type="button" onClick={() => tabs.closeTab('a')}>
         Close A
       </button>
-      <button type="button" onClick={() => tabs.closeTab('duplicate')}>
-        Close duplicate
-      </button>
       <button type="button" onClick={() => tabs.closeTab('b')}>
         Close B
       </button>
@@ -110,9 +107,11 @@ function Controls() {
       <button type="button" onClick={() => tabs.updateTab('b', { isDormant: true })}>
         Sleep B
       </button>
-      <button type="button" onClick={() => tabs.detachTab('a')}>
-        Detach A
-      </button>
+      {tabs.detachTab && (
+        <button type="button" onClick={() => tabs.detachTab?.('a')}>
+          Detach A
+        </button>
+      )}
       <output aria-label="dormant">
         {tabs.tabs
           .filter((tab) => tab.isDormant)
@@ -253,15 +252,15 @@ describe('MiniApp guest ownership', () => {
     expect(queryGuest('b')).toBeNull()
   })
 
-  it('retains a shared guest until the last matching tab closes', async () => {
+  it('reuses the app tab and guest even when a caller asks for a duplicate', async () => {
     const user = userEvent.setup()
     mount()
     await user.click(screen.getByText('Open A'))
     const guest = getGuest('a')
     await user.click(screen.getByText('Duplicate A'))
-    await user.click(screen.getByText('Close A'))
+    expect(screen.getByLabelText('tabs')).toHaveTextContent(/^home,a$/)
     expect(getGuest('a')).toBe(guest)
-    await user.click(screen.getByText('Close duplicate'))
+    await user.click(screen.getByText('Close A'))
     expect(queryGuest('a')).toBeNull()
   })
 
@@ -270,17 +269,8 @@ describe('MiniApp guest ownership', () => {
     mount()
     await user.click(screen.getByRole('button', { name: 'Open A' }))
     const guest = getGuest('a')
-    await user.click(screen.getByRole('button', { name: 'Duplicate A' }))
     const tabsBefore = screen.getByLabelText('tabs').textContent
 
-    await user.click(screen.getByRole('button', { name: 'Open Translate' }))
-
-    expect(screen.getByLabelText('primary')).toHaveTextContent('duplicate')
-    expect(screen.getByLabelText('route')).toHaveTextContent('/app/translate')
-    expect(screen.getByLabelText('tabs').textContent).toBe(tabsBefore)
-    expect(getGuest('a')).toBe(guest)
-
-    await user.click(screen.getByRole('button', { name: 'Show A' }))
     await user.click(screen.getByRole('button', { name: 'Open Translate' }))
 
     expect(screen.getByLabelText('primary').textContent).toBe('a')
@@ -405,21 +395,14 @@ describe('MiniApp guest ownership', () => {
     expect(getGuest('a')).toBe(guest)
   })
 
-  it('uses the current tab selection when a pending detach completes', async () => {
+  it('keeps a background Mini App guest without offering detachment', async () => {
     const user = userEvent.setup()
     mount()
     await user.click(screen.getByText('Open A'))
-    let accept!: (value: boolean) => void
-    ipc.request.mockReturnValueOnce(
-      new Promise((resolve) => {
-        accept = resolve
-      })
-    )
-    await user.click(screen.getByText('Detach A'))
+    const guest = getGuest('a')
+    expect(screen.queryByRole('button', { name: 'Detach A' })).not.toBeInTheDocument()
     await user.click(screen.getByText('Show home'))
-    expect(getGuest('a')).toBeInTheDocument()
-    await act(async () => accept(true))
-    expect(queryGuest('a')).toBeNull()
+    expect(getGuest('a')).toBe(guest)
     expect(screen.getByLabelText('primary')).toHaveTextContent('home')
   })
   it('does not interpret catalog visibility changes as global tab closure', async () => {
@@ -435,16 +418,5 @@ describe('MiniApp guest ownership', () => {
     )
     expect(getGuest('a')).toBe(guest)
     expect(screen.getByLabelText('tabs')).toHaveTextContent('a')
-  })
-  it('preserves the source tab and guest when detaching fails', async () => {
-    const user = userEvent.setup()
-    mount()
-    await user.click(screen.getByText('Open A'))
-    const guest = getGuest('a')
-    ipc.request.mockRejectedValueOnce(new Error('window creation failed'))
-    await user.click(screen.getByText('Detach A'))
-    expect(screen.getByLabelText('tabs')).toHaveTextContent('a')
-    expect(screen.getByLabelText('primary')).toHaveTextContent('a')
-    expect(getGuest('a')).toBe(guest)
   })
 })

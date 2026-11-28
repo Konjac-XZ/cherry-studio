@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 
 import { preferenceTable } from '@data/db/schemas/preference'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import { SELECTION_ACTION_RUNNER, type SelectionActionItem } from '@shared/data/preference/preferenceTypes'
 import { SELECTION_BUILTIN_ACTION_ID } from '@shared/types/selection'
 

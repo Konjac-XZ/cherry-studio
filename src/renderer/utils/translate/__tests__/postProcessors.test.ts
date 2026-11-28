@@ -11,7 +11,7 @@ import {
   shouldApplyZhCnMarkdownSmartQuotes,
   shouldApplyZhMarkdownTextSpacing,
   type TranslationPostProcessorContext
-} from '../postProcessors'
+} from '@shared/utils/translationPostProcessors'
 
 type ContextOverrides = Omit<Partial<TranslationPostProcessorContext>, 'features'> & {
   features?: Partial<TranslationPostProcessorContext['features']>
@@ -51,6 +51,29 @@ describe('translation post-processor pipeline', () => {
     })
 
     expect(applyTranslationPostProcessors('他说"OpenAI"开发得很好。', context)).toBe('他说“AI”开发得很好。')
+  })
+
+  it('preserves a JSON object embedded as an example within prose', () => {
+    const json = '{"message":"测试SDK"}'
+    const input = `调用API，配置为 ${json}，然后升级SDK。`
+
+    expect(applyTranslationPostProcessors(input, enabledContext())).toBe(`调用 API，配置为 ${json}，然后升级 SDK。`)
+  })
+
+  it.each([
+    [
+      'display math',
+      String.raw`\begin{aligned}
+x=\text{"OpenAI测试"}
+\end{aligned}`,
+      '\n\n'
+    ],
+    ['nested inline HTML', '检查 <span><em>"OpenAI中文"</em>，并引用"版本SDK"。</span>。', '\n\n'],
+    ['CRLF frontmatter', '---\r\nitems:\r\n  - "OpenAI测试"\r\n---', '\r\n\r\n']
+  ])('preserves %s when both Markdown post-processors run', (_name, protectedContent, separator) => {
+    expect(applyTranslationPostProcessors(`${protectedContent}${separator}升级SDK。`, enabledContext())).toBe(
+      `${protectedContent}${separator}升级 SDK。`
+    )
   })
 
   it.each([

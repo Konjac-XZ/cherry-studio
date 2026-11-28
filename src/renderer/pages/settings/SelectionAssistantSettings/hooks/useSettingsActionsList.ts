@@ -6,7 +6,7 @@ import { useAgents } from '@renderer/hooks/agent/useAgent'
 import { popup } from '@renderer/services/popup'
 import { getAgentAvatarFromConfiguration } from '@renderer/utils/agent'
 import { getSelectionActionAgent, type SelectionActionAgentIssue } from '@renderer/utils/selectionAction'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type { SelectionActionItem } from '@shared/data/preference/preferenceTypes'
 import {
   type AskAgentSelectionAction,

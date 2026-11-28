@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest'
 
-import type { PreferenceSchemas } from '../preferenceSchemas'
-import { DefaultPreferences } from '../preferenceSchemas'
+import type { PreferenceSchemas } from '../effectivePreferenceSchemas'
+import { DefaultPreferences } from '../effectivePreferenceSchemas'
 import { createSidebarShortcutId, type SidebarShortcutTarget } from '../preferenceTypes'
 
 describe('DefaultPreferences', () => {
+  it('combines upstream defaults with fork additions, overrides, and exclusions', () => {
+    expect(DefaultPreferences.default['shortcut.topic.next']).toEqual({
+      binding: ['CommandOrControl', 'Alt', 'Down'],
+      enabled: true
+    })
+    expect(DefaultPreferences.default['shortcut.assistant.next']).toEqual({
+      binding: ['CommandOrControl', 'Down'],
+      enabled: true
+    })
+    expect(DefaultPreferences.default['shortcut.assistant.previous']).toEqual({
+      binding: ['CommandOrControl', 'Up'],
+      enabled: true
+    })
+    expect(DefaultPreferences.default).not.toHaveProperty(['shortcut.assistant.prev'])
+  })
+
   it('keeps notification history enabled while sound, usage popups and an unset budget remain opt-in', () => {
     const defaults = DefaultPreferences.default as Record<string, unknown>
     expect({

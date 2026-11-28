@@ -1,6 +1,7 @@
-import { applyTranslationPostProcessors } from '@renderer/utils/translate'
 import type { AssistantSettings } from '@shared/data/types/assistant'
 import type { CherryMessagePart } from '@shared/data/types/message'
+
+import { applyTranslationPostProcessors } from './translationPostProcessors'
 
 export type AssistantReplyPostProcessingSettings = Pick<
   AssistantSettings,

@@ -132,24 +132,18 @@ vi.mock('@renderer/components/ModelSelector', () => ({
   getProviderDisplayName: (provider: { name: string }) => provider.name,
   ModelSelector: ({
     trigger,
-    fixedTopOption,
+    renderBeforeList,
     onSelect
   }: {
     trigger: React.ReactNode
-    fixedTopOption?: { label: React.ReactNode; selected: boolean; onSelect: () => void }
+    renderBeforeList?: (close: () => void) => React.ReactNode
     onSelect: (value: string) => void
   }) => (
     <>
       {trigger}
-      {fixedTopOption ? (
+      {renderBeforeList ? (
         <>
-          <button
-            type="button"
-            data-testid="model-selector-fixed-option"
-            aria-pressed={fixedTopOption.selected}
-            onClick={fixedTopOption.onSelect}>
-            {fixedTopOption.label}
-          </button>
+          {renderBeforeList(() => {})}
           <button
             type="button"
             data-testid="model-selector-direction-model"
@@ -666,7 +660,12 @@ describe('TranslateSettings', () => {
   it('selects follow-global or a direction model from the same model menu', async () => {
     render(<TranslateSettings visible onClose={vi.fn()} />)
 
-    fireEvent.click(screen.getAllByTestId('model-selector-fixed-option')[0])
+    fireEvent.click(
+      screen.getAllByRole('button', {
+        name: 'translate.settings.follow_global_models',
+        pressed: true
+      })[0]
+    )
     await waitFor(() => expect(setNativeFollowsGlobal).toHaveBeenCalledWith(true))
 
     fireEvent.click(screen.getAllByTestId('model-selector-direction-model')[0])

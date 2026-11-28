@@ -2,6 +2,7 @@ import { setupTestDatabase } from '@test-helpers/db'
 import { describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
+import { translateHistoryMetadataTable } from '@data/db/fork/translateHistoryMetadata'
 import { fileEntryTable } from '@data/db/schemas/file'
 import { translateHistoryFileRefTable } from '@data/db/schemas/fileRelations'
 import { translateHistoryTable } from '@data/db/schemas/translateHistory'
@@ -13,20 +14,27 @@ import { parsePersistedLangCode } from '@shared/data/preference/preferenceTypes'
 describe('TranslateHistoryService', () => {
   const dbh = setupTestDatabase()
 
-  async function seedHistory(overrides: Partial<typeof translateHistoryTable.$inferInsert> = {}) {
+  async function seedHistory(
+    overrides: Partial<
+      typeof translateHistoryTable.$inferInsert &
+        Pick<typeof translateHistoryMetadataTable.$inferInsert, 'modelId' | 'cacheKey'>
+    > = {}
+  ) {
+    const { modelId, cacheKey, ...history } = overrides
     const values: typeof translateHistoryTable.$inferInsert = {
       id: '550e8400-e29b-41d4-a716-446655440000',
       sourceText: 'Hello',
       targetText: 'Bonjour',
       sourceLanguage: null,
       targetLanguage: null,
-      modelId: null,
-      cacheKey: null,
       star: false,
-      ...overrides
+      ...history
     }
-    await dbh.db.insert(translateHistoryTable).values(values)
-    return values
+    const row = dbh.db.insert(translateHistoryTable).values(values).returning().get()
+    if (modelId != null || cacheKey != null) {
+      dbh.db.insert(translateHistoryMetadataTable).values({ historyId: row.id, modelId, cacheKey }).run()
+    }
+    return { ...row, modelId: modelId ?? null, cacheKey: cacheKey ?? null }
   }
 
   const TRANSLATED_ENTRY_ID = '019606a0-0000-7000-8000-000000000001'
@@ -157,6 +165,29 @@ describe('TranslateHistoryService', () => {
 
       expect(result.items).toHaveLength(1)
       expect(result.items[0].sourceText).toBe('exact source')
+    })
+
+    it('looks up fork cache metadata without including ordinary history rows', async () => {
+      await seedHistory()
+      const cached = translateHistoryService.create({
+        sourceText: 'saved source',
+        targetText: 'saved target',
+        sourceLanguage: null,
+        targetLanguage: null,
+        cacheKey: 'saved-cache',
+        modelId: 'openai::gpt-5'
+      })
+
+      expect(translateHistoryService.list({ limit: 20, cacheKey: 'saved-cache' })).toMatchObject({
+        items: [cached],
+        total: 1
+      })
+      translateHistoryService.delete(cached.id)
+      expect(translateHistoryService.list({ limit: 20, cacheKey: 'saved-cache' })).toMatchObject({
+        items: [],
+        total: 0
+      })
+      expect(dbh.db.select().from(translateHistoryMetadataTable).all()).toEqual([])
     })
 
     it('should filter by star', async () => {

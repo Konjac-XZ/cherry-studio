@@ -1,4 +1,4 @@
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type { PreferenceShortcutType } from '@shared/data/preference/preferenceTypes'
 import type {
   CommandScope,

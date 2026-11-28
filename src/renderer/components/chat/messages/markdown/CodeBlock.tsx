@@ -7,10 +7,10 @@ import { MAX_COLLAPSED_CODE_HEIGHT } from '@renderer/components/CodeBlockView/co
 import HtmlArtifactsCard from '@renderer/components/CodeBlockView/HtmlArtifactsCard'
 import { INLINE_CODE_CLASS, useMarkdownCode } from '@renderer/components/markdown'
 import { getCodeBlockId } from '@renderer/utils/markdownLight'
+import { classifyHtmlArtifactSource } from '@shared/utils/remarkHtmlArtifact'
 
 import { useMessageRenderConfig, useOptionalMessageListActions } from '../MessageListProvider'
 import type { InlineHtmlPreviewMode } from './ChatMarkdown'
-import { classifyHtmlArtifactSource } from './plugins/remarkHtmlArtifact'
 
 interface Props {
   /**

@@ -207,7 +207,9 @@ describe('applyMigrations over a populated database', () => {
 
   it('repairs databases that used the fork 0021 before upstream assigned that number', () => {
     applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0021_majestic_molly_hayes'))
-    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.exec(
+      readFileSync(join(resolveMigrationsPath(), '../legacy-fork/0030_fork-translation-glossary.sql'), 'utf8')
+    )
     sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0021', 1788397124856)
 
     applyMigrations(db, resolveMigrationsPath())
@@ -230,7 +232,9 @@ describe('applyMigrations over a populated database', () => {
   it('preserves a populated fork glossary across the upstream remote-access upgrade', () => {
     sqlite.pragma('foreign_keys = ON')
     applyMigrations(db, baselineMigrationsFolder(join(tempDir, 'baseline'), '0025_remote-access'))
-    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.exec(
+      readFileSync(join(resolveMigrationsPath(), '../legacy-fork/0030_fork-translation-glossary.sql'), 'utf8')
+    )
     sqlite.prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)').run('fork-0025', 1789804777917)
     sqlite
       .prepare(
@@ -285,7 +289,9 @@ describe('applyMigrations over a populated database', () => {
     sqlite.pragma('foreign_keys = ON')
     const beforeKnowledgeOrder = baselineMigrationsFolder(join(tempDir, 'baseline'), '0027_knowledge_base_order')
     applyMigrations(db, beforeKnowledgeOrder)
-    sqlite.exec(readFileSync(join(resolveMigrationsPath(), '0030_fork-translation-glossary.sql'), 'utf8'))
+    sqlite.exec(
+      readFileSync(join(resolveMigrationsPath(), '../legacy-fork/0030_fork-translation-glossary.sql'), 'utf8')
+    )
     sqlite
       .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
       .run('9a3c610530fd20c74883ae2703ec1970e49f223c00fb7daad2e6fff4ef4a0656', 1791617038481)
@@ -308,6 +314,9 @@ describe('applyMigrations over a populated database', () => {
       (id, source_phrase, target_phrase, target_language, enabled, created_at, updated_at)
       VALUES ('term', 'source', 'target', 'zh-CN', 1, 1000, 2000)`)
       .run()
+    sqlite.exec(
+      'ALTER TABLE translate_history ADD COLUMN model_id text; ALTER TABLE translate_history ADD COLUMN cache_key text;'
+    )
     sqlite
       .prepare(`INSERT INTO translate_history
       (id, source_text, target_text, model_id, cache_key, created_at, updated_at)
@@ -315,7 +324,9 @@ describe('applyMigrations over a populated database', () => {
       .run()
     const beforeChain = readAppliedChain(sqlite)
     const glossary = sqlite.prepare('SELECT * FROM translate_glossary').all()
-    const history = sqlite.prepare('SELECT * FROM translate_history').all()
+    const history = sqlite
+      .prepare('SELECT id, source_text, target_text, model_id, cache_key FROM translate_history')
+      .all()
     const items = sqlite.prepare('SELECT * FROM knowledge_item').all()
 
     if (failFirst) {
@@ -354,7 +365,12 @@ describe('applyMigrations over a populated database', () => {
     ])
     expect(sqlite.prepare('SELECT * FROM knowledge_item').all()).toEqual(items)
     expect(sqlite.prepare('SELECT * FROM translate_glossary').all()).toEqual(glossary)
-    expect(sqlite.prepare('SELECT * FROM translate_history').all()).toEqual(history)
+    expect(
+      sqlite
+        .prepare(`SELECT id, source_text, target_text, metadata.model_id, metadata.cache_key
+        FROM translate_history JOIN translate_history_metadata metadata ON metadata.history_id = translate_history.id`)
+        .all()
+    ).toEqual(history)
     expect(readAppliedChain(sqlite)).toEqual(
       readMigrationFiles({ migrationsFolder: resolveMigrationsPath() }).map((migration) => ({
         folderMillis: migration.folderMillis,
@@ -678,9 +694,9 @@ describe('applyMigrations over a populated database', () => {
     // Exact schema shipped by the old personal 0006/0007 migrations. Their
     // journal timestamps predate the now-current upstream 0006 migration, so
     // drizzle correctly resumes with upstream 0006 and eventually replays 0012.
-    // applyMigrations has already reconciled the two history columns on this
-    // stopped-at-0005 baseline; add the remaining old 0007 schema verbatim.
     sqlite.exec(`
+      ALTER TABLE translate_history ADD COLUMN model_id text;
+      ALTER TABLE translate_history ADD COLUMN cache_key text;
       CREATE TABLE translate_glossary (
         id text PRIMARY KEY NOT NULL,
         source_phrase text NOT NULL,
@@ -716,8 +732,9 @@ describe('applyMigrations over a populated database', () => {
     expect(
       sqlite
         .prepare(
-          `SELECT id, kind, source_text, target_text, model_id, cache_key
-           FROM translate_history WHERE id = 'legacy-history'`
+          `SELECT id, kind, source_text, target_text, metadata.model_id, metadata.cache_key
+           FROM translate_history LEFT JOIN translate_history_metadata metadata ON metadata.history_id = translate_history.id
+           WHERE id = 'legacy-history'`
         )
         .get()
     ).toEqual({
@@ -750,6 +767,8 @@ describe('applyMigrations over a populated database', () => {
     const now = Date.now()
 
     sqlite.exec(`
+      ALTER TABLE translate_history ADD COLUMN model_id text;
+      ALTER TABLE translate_history ADD COLUMN cache_key text;
       CREATE TABLE translate_glossary (
         id text PRIMARY KEY NOT NULL,
         source_phrase text NOT NULL,
@@ -794,8 +813,9 @@ describe('applyMigrations over a populated database', () => {
     expect(
       sqlite
         .prepare(
-          `SELECT id, kind, source_text, target_text, model_id, cache_key
-           FROM translate_history WHERE id = 'personal-history'`
+          `SELECT id, kind, source_text, target_text, metadata.model_id, metadata.cache_key
+           FROM translate_history LEFT JOIN translate_history_metadata metadata ON metadata.history_id = translate_history.id
+           WHERE id = 'personal-history'`
         )
         .get()
     ).toEqual({

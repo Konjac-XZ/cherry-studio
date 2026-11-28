@@ -32,6 +32,7 @@ import StreamZip from 'node-stream-zip'
 import type { CreateDirectoryOptions, FileStat } from 'webdav'
 
 import { application } from '@application'
+import { isCompatibleForkMigrationChain, readAppliedForkChain } from '@data/db/fork/migrations'
 import { isCompatibleRestoreChain } from '@data/db/forkRestoreMigrationChain'
 import { loggerService } from '@logger'
 import { logFailure } from '@main/core/logger/logFailure'
@@ -898,8 +899,8 @@ class BackupManager {
         await this.copyClaudeState(path.join(extractionDir, '.claude'), stagedClaude)
       }
 
-      const chain = this.validateStagedDatabase(workDatabase)
-      if (!this.isChainBundledPrefix(chain)) {
+      const { chain, forkChainSupported } = this.validateStagedDatabase(workDatabase)
+      if (!forkChainSupported || !this.isChainBundledPrefix(chain)) {
         throw new Error(
           `${BACKUP_NEWER_VERSION_ERROR_CODE}: This backup was created by a newer version of Cherry Studio (database is ahead of this version) and cannot be restored here. Please update Cherry Studio and try again. Backup appVersion: ${metadata.appVersion ?? 'unknown'}, current: ${app.getVersion()}.`
         )
@@ -1094,9 +1095,13 @@ class BackupManager {
     await this.copyDirWithProgress(source, destination, onProgress, options)
   }
 
-  private validateStagedDatabase(databasePath: string): RestoreJournal['db']['chain'] {
+  private validateStagedDatabase(databasePath: string): {
+    chain: RestoreJournal['db']['chain']
+    forkChainSupported: boolean
+  } {
     const sqlite = new Database(databasePath, { fileMustExist: true })
     let chain: RestoreJournal['db']['chain']
+    let forkChainSupported: boolean
     try {
       checkpointTruncateAssert(sqlite)
       const integrity = String(sqlite.pragma('integrity_check', { simple: true }))
@@ -1107,6 +1112,7 @@ class BackupManager {
       if (chain.length === 0) {
         throw new Error('Backup SQLite migration chain is empty')
       }
+      forkChainSupported = isCompatibleForkMigrationChain(readAppliedForkChain(sqlite))
     } finally {
       sqlite.close()
     }
@@ -1114,7 +1120,7 @@ class BackupManager {
     if (fs.existsSync(`${databasePath}-wal`) || fs.existsSync(`${databasePath}-shm`)) {
       throw new Error('Backup SQLite database could not be sealed without WAL sidecars')
     }
-    return chain
+    return { chain, forkChainSupported }
   }
 
   private isChainBundledPrefix(chain: RestoreJournal['db']['chain']): boolean {

@@ -8,7 +8,8 @@ import type * as FileUtils from '@main/utils/file'
 import {
   BACKUP_ACTIVE_WRITERS_ERROR_CODE,
   BACKUP_BACKGROUND_TASKS_ERROR_CODE,
-  BACKUP_DISK_FULL_ERROR_CODE
+  BACKUP_DISK_FULL_ERROR_CODE,
+  BACKUP_NEWER_VERSION_ERROR_CODE
 } from '@shared/types/backup'
 
 // Mock path module to normalize all paths to POSIX format for cross-platform consistency
@@ -75,6 +76,7 @@ const {
   mockWriteRestoreJournal,
   mockCheckpointTruncateAssert,
   mockReadAppliedChain,
+  mockReadAppliedForkChain,
   mockCreateAtomicWriteStream,
   mockStatfs,
   mockRandomUUID,
@@ -137,6 +139,7 @@ const {
     mockWriteRestoreJournal: vi.fn(),
     mockCheckpointTruncateAssert: vi.fn(),
     mockReadAppliedChain: vi.fn(),
+    mockReadAppliedForkChain: vi.fn(),
     mockCreateAtomicWriteStream: vi.fn(),
     mockStatfs: vi.fn(),
     mockRandomUUID: vi.fn(),
@@ -171,6 +174,11 @@ vi.mock('@main/data/db/restore/appliedChain', () => ({
   readAppliedChain: mockReadAppliedChain
 }))
 
+vi.mock('@data/db/fork/migrations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@data/db/fork/migrations')>()),
+  readAppliedForkChain: mockReadAppliedForkChain
+}))
+
 vi.mock('@main/utils/file', async (importOriginal) => ({
   isOutsidePath: (await importOriginal<typeof FileUtils>()).isOutsidePath,
   createAtomicWriteStream: mockCreateAtomicWriteStream,
@@ -183,10 +191,12 @@ vi.mock('@main/utils/system', () => ({
 }))
 
 vi.mock('better-sqlite3', () => ({
-  default: vi.fn(() => ({
-    pragma: vi.fn(() => 'ok'),
-    close: vi.fn()
-  }))
+  default: vi.fn(function () {
+    return {
+      pragma: vi.fn(() => 'ok'),
+      close: vi.fn()
+    }
+  })
 }))
 
 vi.mock('@logger', () => ({
@@ -400,6 +410,7 @@ describe('BackupManager direct v2 data compatibility', () => {
     mockHashDbFile.mockResolvedValue('same-fingerprint')
     mockReadRestoreJournal.mockReturnValue({ kind: 'none' })
     mockReadAppliedChain.mockReturnValue([{ folderMillis: 1, hash: 'migration-hash' }])
+    mockReadAppliedForkChain.mockReturnValue([])
     mockZipExtract.mockResolvedValue(undefined)
     mockZipClose.mockResolvedValue(undefined)
     vi.mocked(fs.remove).mockResolvedValue(undefined)
@@ -822,11 +833,16 @@ describe('BackupManager direct v2 data compatibility', () => {
     vi.mocked(fs.pathExists).mockImplementation(async (entryPath) => String(entryPath).startsWith('/mock/userData/'))
     vi.spyOn(backupManager as any, 'stageArchiveDirectory').mockResolvedValue(undefined)
     vi.spyOn(backupManager as any, 'copyClaudeState').mockResolvedValue(undefined)
-    vi.spyOn(backupManager as any, 'validateStagedDatabase').mockReturnValue([
-      { folderMillis: 1, hash: 'migration-hash' }
-    ])
     vi.spyOn(backupManager as any, 'fsyncTree').mockImplementation(() => {})
   }
+
+  it('rejects an unknown fork migration before creating a restore journal', async () => {
+    arrangeDirectRestore()
+    mockReadAppliedForkChain.mockReturnValueOnce([{ id: 'unknown-migration', hash: 'unknown-hash' }])
+
+    await expect((backupManager as any).restoreDirect('/extract')).rejects.toThrow(BACKUP_NEWER_VERSION_ERROR_CODE)
+    expect(mockWriteRestoreJournal).not.toHaveBeenCalled()
+  })
 
   it('keeps restore progress monotonic after copying Data', async () => {
     arrangeDirectRestore(completeDataMetadata)

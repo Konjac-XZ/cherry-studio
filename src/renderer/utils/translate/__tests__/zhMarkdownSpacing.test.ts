@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { normalizeZhMarkdownTextSpacing } from '../zhMarkdownSpacing'
+import { normalizeZhMarkdownTextSpacing } from '@shared/utils/zhMarkdownSpacing'
 
 describe('normalizeZhMarkdownTextSpacing', () => {
   it('adds spacing across emphasis boundaries and inside table cells without changing Markdown structure', () => {

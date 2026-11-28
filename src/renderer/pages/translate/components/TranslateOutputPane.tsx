@@ -6,9 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { Button, ScrollArea } from '@cherrystudio/ui'
 import { AppMarkdown } from '@renderer/components/markdown'
 import { readTextAloud } from '@renderer/services/voice'
-import { copySelectionAsSemanticHtml } from '@renderer/utils/selectionClipboard'
 
 import IconButton from './IconButton'
+import { TranslationOutputContent } from './TranslationOutputContent'
 import { useCopyTranslationImage } from './useCopyTranslationImage'
 
 type Props = {
@@ -33,11 +33,8 @@ const TranslateOutputPane = ({
   onScroll
 }: Props) => {
   const { t } = useTranslation()
-  const { captureRef, copyingImage, copyImage } = useCopyTranslationImage(
-    translatedContent,
-    translating,
-    enableMarkdown ? 'markdown' : 'text'
-  )
+  const contentKind = enableMarkdown ? 'markdown' : 'text'
+  const { captureRef, copyingImage, copyImage } = useCopyTranslationImage(translatedContent, translating, contentKind)
   const readButtonRef = useRef<HTMLButtonElement>(null)
   const currentResultRef = useRef({ translatedContent, translating })
   currentResultRef.current = { translatedContent, translating }
@@ -56,11 +53,10 @@ const TranslateOutputPane = ({
       <ScrollArea
         viewportProps={{ ref: ref, onScroll: onScroll, className: 'overflow-x-hidden' }}
         className="selectable min-h-0 flex-1 text-base leading-relaxed">
-        <div
+        <TranslationOutputContent
           ref={captureRef}
-          data-ui="translate.output-content"
           className="flex min-h-full flex-col p-4 pr-12 text-foreground"
-          onCopy={(event) => copySelectionAsSemanticHtml(event, !enableMarkdown)}>
+          selectionCopy={contentKind}>
           {translating && !translatedContent ? (
             <div className="flex items-center gap-2 text-muted-foreground">
               <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground" />
@@ -73,7 +69,7 @@ const TranslateOutputPane = ({
               <div className="wrap-break-word whitespace-pre-wrap text-foreground">{translatedContent}</div>
             )
           ) : null}
-        </div>
+        </TranslationOutputContent>
       </ScrollArea>
       <div className="absolute top-4 right-3 flex">
         <IconButton size="sm" onClick={onCopy} disabled={!translatedContent} aria-label={t('common.copy')}>

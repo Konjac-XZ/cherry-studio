@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type { RegisteredKeybindingRule } from '@shared/types/command'
 
 import { parseContextExpr } from '../contextExpr'

@@ -187,7 +187,13 @@ function openerHasLiteralMarkers(opener: Text, spanSource: string): boolean {
   return slashes % 2 === 0
 }
 
-function buildFix(node: Link, index: number, parent: Parent, source: string): FixPlan | undefined {
+function buildFix(
+  node: Link,
+  index: number,
+  parent: Parent,
+  source: string,
+  keepTextOffsets: boolean
+): FixPlan | undefined {
   if (!isSwallowedLiteralAutolink(node)) return undefined
   // Without an opener hugging the link there is no evidence the stars were emphasis, and an
   // escaped run (`\**`) must not be consumed even when its rendered value looks like markers.
@@ -203,6 +209,7 @@ function buildFix(node: Link, index: number, parent: Parent, source: string): Fi
   if (!cut) return undefined
 
   const text = node.children[0]
+  const linkEnd = node.position?.end
   node.url = cut.url
   text.value = cut.text
   // Both spans covered the swallowed run, which no longer belongs to either node.
@@ -210,33 +217,58 @@ function buildFix(node: Link, index: number, parent: Parent, source: string): Fi
   delete text.position
 
   const tailNodes = repairTailNodes(parseInlineTail(cut.tail), cut.tail)
+  const tail = tailNodes.length === 1 ? toTextNode(tailNodes[0]) : undefined
+  if (
+    keepTextOffsets &&
+    tail &&
+    linkEnd?.offset !== undefined &&
+    tail.value === cut.tail &&
+    !/[\r\n]/u.test(cut.tail)
+  ) {
+    const offset = linkEnd.offset - cut.tail.length
+    if (source.slice(offset, linkEnd.offset) === cut.tail) {
+      tail.position = { start: { ...linkEnd, offset, column: linkEnd.column - cut.tail.length }, end: linkEnd }
+    }
+  }
 
   const strong: Strong = { type: 'strong', children: [node] }
   const head: RootContent[] = []
   // Consume the opener's full run too, so `***url***` does not leave stray stars behind.
   const lead = opener.value.replace(/\*{2,}$/, '')
-  if (lead) head.push({ type: 'text', value: lead })
+  if (lead) {
+    const leadingText: Text = { type: 'text', value: lead }
+    const position = opener.position
+    const markerLength = /\*+$/u.exec(openerSource)?.[0].length
+    if (keepTextOffsets && position?.end.offset !== undefined && markerLength) {
+      leadingText.position = {
+        start: position.start,
+        end: { ...position.end, offset: position.end.offset - markerLength, column: position.end.column - markerLength }
+      }
+    }
+    head.push(leadingText)
+  }
   head.push(strong)
   // Splice covers the opener too so the trimmed text replaces it in one step.
   return { parent, startIndex: index - 1, removeCount: 2, nodes: [...head, ...tailNodes] }
 }
 
-export const remarkLiteralAutolinkFix: Plugin<[], Root> = () => (tree, file) => {
-  // VFile.frozen may not hold value; read it explicitly rather than relying on toString.
-  const source = typeof file.value === 'string' ? file.value : String(file)
-  if (!source.includes(CLOSER)) return tree
+export const remarkLiteralAutolinkFix: Plugin<[options?: { keepTextOffsets?: boolean }], Root> =
+  (options) => (tree, file) => {
+    // VFile.frozen may not hold value; read it explicitly rather than relying on toString.
+    const source = typeof file.value === 'string' ? file.value : String(file)
+    if (!source.includes(CLOSER)) return tree
 
-  const plans: FixPlan[] = []
+    const plans: FixPlan[] = []
 
-  visit(tree, 'link', (node, index, parent) => {
-    if (!parent || typeof index !== 'number') return
-    const plan = buildFix(node, index, parent, source)
-    if (plan) plans.push(plan)
-  })
+    visit(tree, 'link', (node, index, parent) => {
+      if (!parent || typeof index !== 'number') return
+      const plan = buildFix(node, index, parent, source, options?.keepTextOffsets === true)
+      if (plan) plans.push(plan)
+    })
 
-  for (const plan of plans.reverse()) {
-    plan.parent.children.splice(plan.startIndex, plan.removeCount, ...plan.nodes)
+    for (const plan of plans.reverse()) {
+      plan.parent.children.splice(plan.startIndex, plan.removeCount, ...plan.nodes)
+    }
+
+    return tree
   }
-
-  return tree
-}

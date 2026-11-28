@@ -13,6 +13,7 @@ import { messageService } from '@data/services/MessageService'
 import { topicService } from '@data/services/TopicService'
 import { generateOrderKeySequence } from '@data/services/utils/orderKey'
 import { aiStreamAdmissionReasons } from '@shared/ai/transport'
+import { DEFAULT_ASSISTANT_SETTINGS } from '@shared/data/types/assistant'
 import type { FileEntryId } from '@shared/data/types/file'
 import { createUniqueModelId } from '@shared/data/types/model'
 import { getKnowledgeBaseIdsFromParts } from '@shared/data/types/uiParts'
@@ -20,7 +21,7 @@ import { getKnowledgeBaseIdsFromParts } from '@shared/data/types/uiParts'
 import { startAiChildTurnSpan } from '../../../observability'
 import { AiStreamAdmissionError } from '../../admission'
 import { PersistenceListener } from '../../listeners/PersistenceListener'
-import type { StreamListener } from '../../types'
+import type { StreamDoneResult, StreamListener, StreamPausedResult } from '../../types'
 import type { MainSteerContinuationRequest } from '../dispatch'
 import { resolveAssistantModelId, resolveModels, resolvePersistentSiblingsGroupId } from '../modelResolution'
 
@@ -674,6 +675,80 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
     expect(callA[3]).toBe(containerTraceId)
     expect(callB[3]).toBe(containerTraceId)
   })
+
+  it.each([
+    { enabled: true, paused: false, expectedA: '调用 API。', expectedB: '更新 SDK。' },
+    { enabled: false, paused: false, expectedA: '调用API。', expectedB: '更新SDK。' },
+    { enabled: true, paused: true, expectedA: '调用 API。', expectedB: '更新SDK。' }
+  ])(
+    'persists each background model reply with spacing enabled=$enabled and second reply paused=$paused',
+    async ({ enabled, paused, expectedA, expectedB }) => {
+      const secondModelId = createUniqueModelId('openai', 'gpt-4.1')
+      const [, , orderKey] = generateOrderKeySequence(3)
+      dbh.db
+        .insert(userModelTable)
+        .values({
+          id: secondModelId,
+          providerId: 'openai',
+          modelId: 'gpt-4.1',
+          presetModelId: 'gpt-4.1',
+          name: 'GPT-4.1',
+          isEnabled: true,
+          isHidden: false,
+          orderKey
+        })
+        .run()
+      const assistant = assistantDataService.create({
+        name: 'Spacing assistant',
+        modelId: MODEL_ID,
+        settings: { ...DEFAULT_ASSISTANT_SETTINGS, zhMarkdownTextSpacing: enabled }
+      })
+      dbh.db.update(topicTable).set({ assistantId: assistant.id }).where(eq(topicTable.id, 'topic-1')).run()
+      vi.mocked(resolveAssistantModelId).mockReturnValueOnce({ assistantId: assistant.id, defaultModelId: MODEL_ID })
+      vi.mocked(resolveModels).mockReturnValueOnce([
+        { id: MODEL_ID, name: 'GPT-4o', providerId: 'openai', apiModelId: 'gpt-4o' },
+        { id: secondModelId, name: 'GPT-4.1', providerId: 'openai', apiModelId: 'gpt-4.1' }
+      ] as ReturnType<typeof resolveModels>)
+      const subscriber = { ...makeSubscriber(), isAlive: () => false }
+      const prepared = await provider.prepareDispatch(
+        subscriber,
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'u1',
+          mentionedModelIds: [MODEL_ID, secondModelId],
+          userMessageParts: [{ type: 'text', text: 'compare both responses' }]
+        },
+        { hasLiveStream: false }
+      )
+      const firstMessageId = prepared.models[0].request.messageId!
+      const secondMessageId = prepared.models[1].request.messageId!
+      const firstReply: StreamDoneResult = {
+        status: 'success',
+        modelId: MODEL_ID,
+        finalMessage: { id: firstMessageId, role: 'assistant', parts: [{ type: 'text', text: '调用API。' }] }
+      }
+      const secondReply: StreamDoneResult | StreamPausedResult = {
+        status: paused ? 'paused' : 'success',
+        modelId: secondModelId,
+        finalMessage: { id: secondMessageId, role: 'assistant', parts: [{ type: 'text', text: '更新SDK。' }] }
+      }
+      for (const listener of prepared.listeners.filter((entry) => entry.isAlive())) {
+        await listener.onDone(firstReply)
+        if (secondReply.status === 'paused') await listener.onPaused(secondReply)
+        else await listener.onDone(secondReply)
+      }
+
+      expect(messageService.getById(firstMessageId)).toMatchObject({
+        status: 'success',
+        data: { parts: [{ type: 'text', text: expectedA }] }
+      })
+      expect(messageService.getById(secondMessageId)).toMatchObject({
+        status: secondReply.status,
+        data: { parts: [{ type: 'text', text: expectedB }] }
+      })
+    }
+  )
 
   it('appends an @-selected model through another sibling in the live reply group', async () => {
     const appendedModelId = createUniqueModelId('anthropic', 'claude-sonnet-4-5')

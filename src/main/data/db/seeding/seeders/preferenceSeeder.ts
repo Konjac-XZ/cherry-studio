@@ -1,5 +1,5 @@
 import { preferenceTable } from '@data/db/schemas/preference'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 
 import type { DbType, ISeeder } from '../../types'
 import { hashObject } from '../hashObject'

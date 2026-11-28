@@ -14,8 +14,7 @@ import type { Provider } from '@shared/data/types/provider'
 
 import ModelTagsWithLabel from '../components/ModelTagsWithLabel'
 import { modelListClasses, modelSyncClasses } from '../primitives/ProviderSettingsPrimitives'
-import { getModelGroupLabel } from './grouping'
-import type { ModelGroups } from './modelListDerivedState'
+import { getModelGroupLabel, type ModelGroups } from './grouping'
 
 interface ModelSyncPreviewPanelCommonProps {
   provider?: Provider

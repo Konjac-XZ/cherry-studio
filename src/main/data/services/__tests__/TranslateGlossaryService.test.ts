@@ -1,7 +1,7 @@
 import { setupTestDatabase } from '@test-helpers/db'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { translateGlossaryTable } from '@data/db/schemas/translateGlossary'
+import { translateGlossaryTable } from '@data/db/fork/translateGlossary'
 import { translateLanguageTable } from '@data/db/schemas/translateLanguage'
 import { buildCustomizedDictionary, translateGlossaryService } from '@data/services/TranslateGlossaryService'
 import { ErrorCode } from '@shared/data/api/errors'

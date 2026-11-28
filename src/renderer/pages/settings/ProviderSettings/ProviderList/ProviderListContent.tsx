@@ -5,7 +5,7 @@ import { ReorderableList, ScrollArea, Sortable } from '@cherrystudio/ui'
 import { providerListClasses } from '@renderer/pages/settings/ProviderSettings/primitives/ProviderSettingsPrimitives'
 import type { Provider } from '@shared/data/types/provider'
 
-import { groupProvidersByPreset } from './providerGrouping'
+import { getSortableProviderEntries, groupProvidersByPreset, reorderProviderBlocks } from './providerGrouping'
 import ProviderListGroup from './ProviderListGroup'
 
 export type ProviderListContentItemState = {
@@ -27,66 +27,6 @@ interface ProviderListContentProps {
   onReorderError?: (error: unknown) => void
   onHideProvider?: (provider: Provider) => void
   renderItem: (provider: Provider, index: number, state: ProviderListContentItemState) => ReactNode
-}
-
-// `providerIds` lets `reorderProviderBlocks` treat singles and groups uniformly,
-// so its meaning differs per variant:
-// - single: `[provider.id]` — just the row's own id; kept (not redundant) so the
-//   reorder algorithm doesn't need a separate single-row branch.
-// - group: every underlying provider row for the preset in the full `providers`
-//   cache — a superset of the visible `members` (includes filtered/hidden rows).
-type ProviderListSortableItem =
-  | { id: string; kind: 'single'; provider: Provider; providerIds: string[] }
-  | {
-      id: string
-      kind: 'group'
-      presetProviderId: string
-      members: [Provider, ...Provider[]]
-      providerIds: string[]
-    }
-
-function reorderProviderBlocks({
-  providers,
-  items,
-  oldIndex,
-  newIndex
-}: {
-  providers: Provider[]
-  items: ProviderListSortableItem[]
-  oldIndex: number
-  newIndex: number
-}): Provider[] {
-  if (oldIndex === newIndex) {
-    return providers
-  }
-
-  const source = items[oldIndex]
-  const target = items[newIndex]
-
-  if (!source || !target) {
-    return providers
-  }
-
-  const sourceIds = new Set(source.providerIds)
-  const targetIds = new Set(target.providerIds)
-  const moving = providers.filter((provider) => sourceIds.has(provider.id))
-  const remaining = providers.filter((provider) => !sourceIds.has(provider.id))
-
-  if (moving.length === 0) {
-    return providers
-  }
-
-  const targetIndexes = remaining.flatMap((provider, index) => (targetIds.has(provider.id) ? [index] : []))
-  const targetIndex = oldIndex < newIndex ? targetIndexes.at(-1) : targetIndexes[0]
-
-  if (targetIndex === undefined) {
-    return providers
-  }
-
-  const insertIndex = oldIndex < newIndex ? targetIndex + 1 : targetIndex
-  const nextProviders = [...remaining]
-  nextProviders.splice(insertIndex, 0, ...moving)
-  return nextProviders
 }
 
 export default function ProviderListContent({
@@ -131,26 +71,7 @@ export default function ProviderListContent({
   // A visible group represents multiple provider rows in the persisted list,
   // so grouped sorting needs a provider-list adapter instead of ReorderableList.
   const renderGrouped = () => {
-    const sortableItems = entries.map<ProviderListSortableItem>((entry) => {
-      if (entry.kind === 'single') {
-        return {
-          id: `single:${entry.provider.id}`,
-          kind: 'single',
-          provider: entry.provider,
-          providerIds: [entry.provider.id]
-        }
-      }
-
-      return {
-        id: `group:${entry.presetProviderId}`,
-        kind: 'group',
-        presetProviderId: entry.presetProviderId,
-        members: entry.members,
-        providerIds: providers
-          .filter((provider) => provider.presetProviderId === entry.presetProviderId)
-          .map((provider) => provider.id)
-      }
-    })
+    const sortableItems = getSortableProviderEntries(entries, providers)
 
     const handleSortEnd = ({ oldIndex, newIndex }: { oldIndex: number; newIndex: number }) => {
       const nextProviders = reorderProviderBlocks({ providers, items: sortableItems, oldIndex, newIndex })

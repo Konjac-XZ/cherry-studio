@@ -1,22 +1,19 @@
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
-import remarkParse from 'remark-parse'
-import { unified } from 'unified'
-
 import type { TranslateLangCode } from '@shared/data/preference/preferenceTypes'
 
+import {
+  detectLeadingFrontmatterRanges,
+  findBareUrlRanges,
+  findDocumentLiteralRanges,
+  findInlineHtmlPairs,
+  findQuotedPathRanges,
+  findShellCommandRanges,
+  isEscaped,
+  isJsonContainerText,
+  type MarkdownSourceNode as MarkdownNode,
+  parsePostProcessingMarkdown,
+  type SourceRange as ProtectedRange
+} from './markdownPostProcessingSource'
 import { normalizeZhMarkdownTextSpacing } from './zhMarkdownSpacing'
-
-type MarkdownNode = {
-  type?: string
-  value?: string
-  url?: string
-  position?: {
-    start?: { offset?: number }
-    end?: { offset?: number }
-  }
-  children?: MarkdownNode[]
-}
 
 type EditableTextFragment = {
   start: number
@@ -27,11 +24,6 @@ type OffsetEdit = {
   deleteCount: number
   offset: number
   replacement: string
-}
-
-type ProtectedRange = {
-  end: number
-  start: number
 }
 
 type QuoteState = {
@@ -124,10 +116,8 @@ const CLOSING_PUNCTUATION = new Set([
   '？'
 ])
 
-const URL_PATTERN = /\b(?:https?:\/\/|mailto:|www\.)[^\s<>()\]]+/giu
 const WINDOWS_PATH_PATTERN = /\b[a-zA-Z]:\\(?:[^\\\s]+\\)*[^\\\s]+/g
 const UNIX_PATH_PATTERN = /(?:^|\s)(?:\.\.\/|\.\/|\/)(?:[^\s/]+\/)+[^\s/]+/g
-const STRUCTURED_JSON_PATTERN = /^\s*[[{][\s\S]*[\]}]\s*$/u
 const YAML_LINE_PATTERN = /^\s*[A-Za-z0-9_-]+\s*:\s*.+$/u
 const SHELL_COMMAND_PATTERN =
   /^(?:[$>#]\s*)?(?:pnpm|npm|yarn|git|node|python|bash|sh|pwsh|powershell|curl|wget|cd|ls|cat)\b/u
@@ -150,7 +140,7 @@ export { normalizeZhMarkdownTextSpacing }
 const translationPostProcessors: TranslationPostProcessor[] = [
   {
     id: 'zh-cn-markdown-smart-quotes',
-    process: (text) => normalizeZhCnMarkdownQuotes(text),
+    process: (text, context) => normalizeZhCnMarkdownQuotes(text, shouldApplyZhMarkdownTextSpacing(context)),
     shouldApply: shouldApplyZhCnMarkdownSmartQuotes
   },
   {
@@ -309,13 +299,20 @@ export function normalizeEnMarkdownStraightQuotes(markdown: string): string {
 
   let root: MarkdownNode
   try {
-    root = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown)
+    root = parsePostProcessingMarkdown(markdown)
   } catch {
     return markdown
   }
 
   const edits: OffsetEdit[] = []
-  collectContainerEdits(root, markdown, protectedRanges, edits, collectStraightQuoteEdits)
+  collectContainerEdits(
+    root,
+    markdown,
+    protectedRanges,
+    findDocumentLiteralRanges(markdown, root),
+    edits,
+    collectStraightQuoteEdits
+  )
 
   if (edits.length === 0) {
     return markdown
@@ -324,7 +321,7 @@ export function normalizeEnMarkdownStraightQuotes(markdown: string): string {
   return applyOffsetEdits(markdown, edits)
 }
 
-export function normalizeZhCnMarkdownQuotes(markdown: string): string {
+export function normalizeZhCnMarkdownQuotes(markdown: string, tightenConvertedQuotes = false): string {
   if (!markdown || !/["']/.test(markdown)) {
     return markdown
   }
@@ -333,13 +330,20 @@ export function normalizeZhCnMarkdownQuotes(markdown: string): string {
 
   let root: MarkdownNode
   try {
-    root = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown)
+    root = parsePostProcessingMarkdown(markdown)
   } catch {
     return markdown
   }
 
   const edits: OffsetEdit[] = []
-  collectContainerEdits(root, markdown, protectedRanges, edits, collectQuoteEdits)
+  collectContainerEdits(
+    root,
+    markdown,
+    protectedRanges,
+    findDocumentLiteralRanges(markdown, root),
+    edits,
+    (buffer, source, inlineRanges) => collectQuoteEdits(buffer, source, inlineRanges, tightenConvertedQuotes)
+  )
 
   if (edits.length === 0) {
     return markdown
@@ -352,62 +356,62 @@ function collectContainerEdits(
   node: MarkdownNode,
   markdown: string,
   protectedRanges: ProtectedRange[],
+  documentLiteralRanges: ProtectedRange[],
   edits: OffsetEdit[],
-  collectEdits: (buffer: VirtualTextBuffer, markdown: string) => OffsetEdit[]
+  collectEdits: (buffer: VirtualTextBuffer, markdown: string, inlineRanges: ProtectedRange[]) => OffsetEdit[]
 ): void {
   if (!node.type) {
     for (const child of node.children || []) {
-      collectContainerEdits(child, markdown, protectedRanges, edits, collectEdits)
+      collectContainerEdits(child, markdown, protectedRanges, documentLiteralRanges, edits, collectEdits)
     }
     return
   }
 
   if (CONTAINER_TYPES.has(node.type)) {
-    const fragments = collectEditableTextFragments(node, protectedRanges)
+    const fragments = collectEditableTextFragments(node, markdown, protectedRanges)
     if (fragments.length > 0) {
       const virtualText = buildVirtualTextBuffer(fragments)
       if (!looksLikeStructuredText(virtualText.text)) {
-        edits.push(...collectEdits(virtualText, markdown))
+        const start = node.position?.start?.offset ?? fragments[0].start
+        const end = node.position?.end?.offset ?? markdown.length
+        const source = markdown.slice(start, end)
+        const inlineRanges = [
+          ...findQuotedPathRanges(source, start),
+          ...findShellCommandRanges(source, start),
+          ...documentLiteralRanges.filter((range) => range.start < end && range.end > start)
+        ]
+        edits.push(...collectEdits(virtualText, markdown, inlineRanges))
       }
     }
     return
   }
 
   for (const child of node.children || []) {
-    collectContainerEdits(child, markdown, protectedRanges, edits, collectEdits)
+    collectContainerEdits(child, markdown, protectedRanges, documentLiteralRanges, edits, collectEdits)
   }
 }
 
-function collectEditableTextFragments(node: MarkdownNode, protectedRanges: ProtectedRange[]): EditableTextFragment[] {
+function collectEditableTextFragments(
+  node: MarkdownNode,
+  markdown: string,
+  protectedRanges: ProtectedRange[]
+): EditableTextFragment[] {
   const fragments: EditableTextFragment[] = []
 
   const visitNode = (currentNode: MarkdownNode, parentNode?: MarkdownNode, childIndex?: number) => {
-    if (!currentNode.type) {
-      for (const [index, child] of (currentNode.children || []).entries()) {
-        visitNode(child, currentNode, index)
-      }
+    if (currentNode.type && SKIPPED_NODE_TYPES.has(currentNode.type)) {
       return
     }
 
-    if (SKIPPED_NODE_TYPES.has(currentNode.type)) {
-      return
-    }
-
-    if (currentNode.type === 'link') {
-      if (isAutolinkLikeLink(currentNode)) {
-        return
-      }
-      for (const [index, child] of (currentNode.children || []).entries()) {
-        visitNode(child, currentNode, index)
-      }
+    if (
+      (currentNode.type === 'link' && isAutolinkLikeLink(currentNode)) ||
+      (currentNode.type === 'linkReference' && currentNode.referenceType !== 'full')
+    ) {
       return
     }
 
     if (currentNode.type === 'text') {
-      if (
-        isTextWrappedByHtmlSiblings(parentNode, childIndex) ||
-        isTrailingQuoteAfterAutolink(parentNode, childIndex, currentNode)
-      ) {
+      if (isTrailingQuoteAfterAutolink(parentNode, childIndex, currentNode)) {
         return
       }
 
@@ -422,12 +426,16 @@ function collectEditableTextFragments(node: MarkdownNode, protectedRanges: Prote
         return
       }
 
-      fragments.push({ start, text: currentNode.value })
+      fragments.push({ start, text: markdown.slice(start, end) })
       return
     }
 
-    for (const [index, child] of (currentNode.children || []).entries()) {
-      visitNode(child, currentNode, index)
+    const children = currentNode.children ?? []
+    const htmlPairs = findInlineHtmlPairs(children)
+    for (let index = 0; index < children.length; index++) {
+      const htmlEnd = htmlPairs.get(index)
+      if (htmlEnd !== undefined) index = htmlEnd
+      else visitNode(children[index], currentNode, index)
     }
   }
 
@@ -449,7 +457,12 @@ function buildVirtualTextBuffer(fragments: EditableTextFragment[]): VirtualTextB
   return { offsets, text }
 }
 
-function collectQuoteEdits(buffer: VirtualTextBuffer, markdown: string): OffsetEdit[] {
+function collectQuoteEdits(
+  buffer: VirtualTextBuffer,
+  markdown: string,
+  inlineRanges: ProtectedRange[],
+  tightenConvertedQuotes: boolean
+): OffsetEdit[] {
   const edits: OffsetEdit[] = []
   const protectedTextRanges = collectInlineProtectedRanges(buffer.text)
   const state: QuoteState = { doubleDepth: 0, singleDepth: 0 }
@@ -460,7 +473,12 @@ function collectQuoteEdits(buffer: VirtualTextBuffer, markdown: string): OffsetE
       continue
     }
 
-    if (isProtectedVirtualOffset(index, protectedTextRanges)) {
+    const sourceOffset = buffer.offsets[index]
+    if (
+      isProtectedVirtualOffset(index, protectedTextRanges) ||
+      isProtectedVirtualOffset(sourceOffset, inlineRanges) ||
+      isEscaped(markdown, sourceOffset)
+    ) {
       continue
     }
 
@@ -486,21 +504,39 @@ function collectQuoteEdits(buffer: VirtualTextBuffer, markdown: string): OffsetE
       continue
     }
 
-    const sourceOffset = buffer.offsets[index]
     if (markdown[sourceOffset] === character) {
-      edits.push({ deleteCount: 1, offset: sourceOffset, replacement })
+      const removeSpaceBefore =
+        tightenConvertedQuotes &&
+        (replacement === '“' || replacement === '‘') &&
+        markdown[sourceOffset - 1] === ' ' &&
+        CJK_PATTERN.test(markdown[sourceOffset - 2] ?? '')
+      const removeSpaceAfter =
+        tightenConvertedQuotes &&
+        (replacement === '”' || replacement === '’') &&
+        markdown[sourceOffset + 1] === ' ' &&
+        /[\p{Script=Han}、。！，；：？！]/u.test(markdown[sourceOffset + 2] ?? '')
+      edits.push({
+        deleteCount: 1 + Number(removeSpaceBefore) + Number(removeSpaceAfter),
+        offset: sourceOffset - Number(removeSpaceBefore),
+        replacement
+      })
     }
   }
 
   return edits
 }
 
-function collectStraightQuoteEdits(buffer: VirtualTextBuffer, markdown: string): OffsetEdit[] {
+function collectStraightQuoteEdits(
+  buffer: VirtualTextBuffer,
+  markdown: string,
+  inlineRanges: ProtectedRange[]
+): OffsetEdit[] {
   const edits: OffsetEdit[] = []
   const protectedTextRanges = collectInlineProtectedRanges(buffer.text)
 
   for (let index = 0; index < buffer.text.length; index += 1) {
-    if (isProtectedVirtualOffset(index, protectedTextRanges)) {
+    const sourceOffset = buffer.offsets[index]
+    if (isProtectedVirtualOffset(index, protectedTextRanges) || isProtectedVirtualOffset(sourceOffset, inlineRanges)) {
       continue
     }
 
@@ -510,7 +546,6 @@ function collectStraightQuoteEdits(buffer: VirtualTextBuffer, markdown: string):
       continue
     }
 
-    const sourceOffset = buffer.offsets[index]
     if (markdown[sourceOffset] === character) {
       edits.push({ deleteCount: 1, offset: sourceOffset, replacement })
     }
@@ -630,7 +665,7 @@ function isPrimeMark(previous: string | null, next: string | null): boolean {
 }
 
 function collectInlineProtectedRanges(text: string): ProtectedRange[] {
-  return [URL_PATTERN, WINDOWS_PATH_PATTERN, UNIX_PATH_PATTERN].flatMap((pattern) => {
+  const paths = [WINDOWS_PATH_PATTERN, UNIX_PATH_PATTERN].flatMap((pattern) => {
     const ranges: ProtectedRange[] = []
     pattern.lastIndex = 0
 
@@ -648,6 +683,7 @@ function collectInlineProtectedRanges(text: string): ProtectedRange[] {
 
     return ranges
   })
+  return [...paths, ...findBareUrlRanges(text)]
 }
 
 function looksLikeStructuredText(text: string): boolean {
@@ -656,7 +692,7 @@ function looksLikeStructuredText(text: string): boolean {
     return false
   }
 
-  if (STRUCTURED_JSON_PATTERN.test(trimmed) && /[:[\]{},]/u.test(trimmed)) {
+  if (isJsonContainerText(trimmed)) {
     return true
   }
 
@@ -677,34 +713,7 @@ function looksLikeStructuredText(text: string): boolean {
     return true
   }
 
-  const cjkCount = countMatches(text, CJK_PATTERN)
-  const urlCount = countMatches(text, URL_PATTERN)
-  if (cjkCount === 0 && urlCount > 0) {
-    return true
-  }
-
-  return false
-}
-
-function detectLeadingFrontmatterRanges(markdown: string): ProtectedRange[] {
-  if (!markdown.startsWith('---\n') && !markdown.startsWith('+++\n')) {
-    return []
-  }
-
-  const delimiter = markdown.slice(0, 3)
-  const closingMarker = `\n${delimiter}\n`
-  const closingIndex = markdown.indexOf(closingMarker, 3)
-
-  if (closingIndex === -1) {
-    return []
-  }
-
-  return [
-    {
-      end: closingIndex + closingMarker.length,
-      start: 0
-    }
-  ]
+  return !CJK_PATTERN.test(text) && findBareUrlRanges(text).length > 0
 }
 
 function applyOffsetEdits(source: string, edits: OffsetEdit[]): string {
@@ -733,24 +742,6 @@ function isAutolinkLikeLink(node: MarkdownNode): boolean {
   return normalizeUrlLikeValue(label) === normalizeUrlLikeValue(node.url)
 }
 
-function isTextWrappedByHtmlSiblings(parentNode: MarkdownNode | undefined, childIndex: number | undefined): boolean {
-  if (!parentNode?.children || typeof childIndex !== 'number') {
-    return false
-  }
-
-  const previousSibling = parentNode.children[childIndex - 1]
-  const nextSibling = parentNode.children[childIndex + 1]
-
-  return Boolean(
-    previousSibling?.type === 'html' &&
-    previousSibling.value &&
-    isOpeningHtmlTag(previousSibling.value) &&
-    nextSibling?.type === 'html' &&
-    nextSibling.value &&
-    isClosingHtmlTag(nextSibling.value)
-  )
-}
-
 function isTrailingQuoteAfterAutolink(
   parentNode: MarkdownNode | undefined,
   childIndex: number | undefined,
@@ -768,14 +759,6 @@ function isTrailingQuoteAfterAutolink(
   const previousEnd = previousSibling.position?.end?.offset
   const currentStart = currentNode.position?.start?.offset
   return typeof previousEnd === 'number' && typeof currentStart === 'number' && previousEnd === currentStart
-}
-
-function isOpeningHtmlTag(value: string): boolean {
-  return /^<[A-Za-z][\w:-]*\b[^>]*>$/u.test(value) && !value.startsWith('</') && !/\/\s*>$/u.test(value)
-}
-
-function isClosingHtmlTag(value: string): boolean {
-  return /^<\/[A-Za-z][\w:-]*\s*>$/u.test(value)
 }
 
 function normalizeUrlLikeValue(value: string): string {
@@ -812,10 +795,6 @@ function findNextVisibleChar(text: string, index: number): string | null {
   }
 
   return null
-}
-
-function countMatches(text: string, pattern: RegExp): number {
-  return text.match(toGlobalPattern(pattern))?.length ?? 0
 }
 
 function hasPatternMatch(text: string, pattern: RegExp): boolean {
