@@ -72,7 +72,7 @@ const readFinalMessage = async (chunks: unknown[]): Promise<UIMessage> => {
   return finalMessage
 }
 
-// Guards patches/@ai-sdk__openai-compatible@2.0.62.patch. GLM-compatible
+// Guards patches/@ai-sdk__openai-compatible@2.0.72.patch. GLM-compatible
 // streams repeat an empty tool_calls array while reasoning is still active.
 describe('patched @ai-sdk/openai-compatible reasoning stream', () => {
   it('keeps repeated empty tool_calls arrays inside one reasoning part', async () => {

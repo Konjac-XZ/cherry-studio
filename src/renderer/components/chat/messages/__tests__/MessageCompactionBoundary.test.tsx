@@ -6,12 +6,18 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.unmock('@cherrystudio/ui')
 
-import en from '@renderer/i18n/locales/en-us.json'
+import { composeLocale } from '@renderer/i18n/composeLocale'
+import customEnglish from '@renderer/i18n/custom-locales/en-us.json'
+import english from '@renderer/i18n/locales/en-us.json'
 
 import { MessageCompactionBoundary } from '../frame/MessageCompactionBoundary'
 
 const i18n = createInstance()
-await i18n.init({ lng: 'en-US', resources: { 'en-US': { translation: en } }, keySeparator: false })
+await i18n.init({
+  lng: 'en-US',
+  resources: { 'en-US': { translation: composeLocale(english, customEnglish) } },
+  keySeparator: false
+})
 
 describe('compaction boundary', () => {
   it('opens the exact summary as safe selectable text with keyboard access and returns focus on close', async () => {

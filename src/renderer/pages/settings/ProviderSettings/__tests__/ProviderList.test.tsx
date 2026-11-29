@@ -423,11 +423,18 @@ describe('ProviderList', () => {
     ])
   })
 
-  it('restores the provider filter after leaving and returning to the page', () => {
+  it('applies a provider filter by keyboard and restores it when returning to the page', async () => {
+    const user = userEvent.setup()
     const first = render(<ProviderList selectedProviderId="openai" onSelectProvider={vi.fn()} />)
 
-    fireEvent.click(screen.getByRole('button', { name: '筛选服务商' }))
-    fireEvent.click(screen.getByRole('button', { name: '仅已禁用' }))
+    const trigger = screen.getByRole('button', { name: '筛选服务商' })
+    trigger.focus()
+    await user.keyboard('{Enter}{End}')
+    expect(screen.getByRole('menuitemradio', { name: '已隐藏的内置服务商' })).toHaveFocus()
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('menuitemradio', { name: '仅已禁用' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(trigger).toHaveFocus())
 
     expect(MockUseCacheUtils.getPersistCacheValue('settings.provider.filter_mode')).toBe('disabled')
 
@@ -436,6 +443,9 @@ describe('ProviderList', () => {
 
     expect(screen.queryByText('OpenAI')).not.toBeInTheDocument()
     expect(screen.queryByText('Anthropic')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '筛选服务商' }))
+    expect(screen.getByRole('menuitemradio', { name: '仅已禁用', checked: true })).toBeVisible()
   })
 
   it('surfaces reorder persistence errors', async () => {
@@ -554,17 +564,18 @@ describe('ProviderList', () => {
   })
 
   it('exposes only hidden canonical providers in the recovery filter and restores them disabled', async () => {
+    const user = userEvent.setup()
     hiddenBuiltInIds = ['openai']
 
     render(<ProviderList selectedProviderId="anthropic" onSelectProvider={vi.fn()} />)
     expect(screen.queryByTestId('provider-list-item-openai')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '筛选服务商' }))
-    fireEvent.click(screen.getByText('已隐藏的内置服务商'))
+    await user.click(screen.getByRole('button', { name: '筛选服务商' }))
+    await user.click(screen.getByRole('menuitemradio', { name: '已隐藏的内置服务商' }))
 
     expect(screen.getByTestId('provider-list-item-openai')).toBeInTheDocument()
     expect(screen.queryByTestId('provider-list-item-anthropic')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('provider-list-restore-openai'))
+    await user.click(screen.getByTestId('provider-list-restore-openai'))
 
     await waitFor(() => expect(setHiddenBuiltInIdsMock).toHaveBeenCalledWith([]))
   })

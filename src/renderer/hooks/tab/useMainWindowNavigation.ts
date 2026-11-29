@@ -16,6 +16,11 @@ function normalizeTranslateTabUrl(url: string): string | null {
   const normalized = url === '/translate' || url.startsWith('/translate?') ? `/app${url}` : url
   return normalized === '/app/translate' || normalized.startsWith('/app/translate?') ? normalized : null
 }
+
+function redirectLegacyCodePath(path: string): string {
+  return path.replace(/^\/app\/code(?=\?|$)/, '/settings/local-agents')
+}
+
 function useOpenSettingsRoute() {
   const { tabs, openTab, setActiveTab, updateTab } = useTabs()
   const settingsTabIdRef = useRef<string | null>(null)
@@ -155,7 +160,29 @@ function useMainRouteEventBridge(handleRoute: (path: string) => void) {
 export function useMainWindowNavigation() {
   const openSettingsRoute = useOpenSettingsRoute()
   const openTranslateRoute = useOpenTranslateRoute()
-  const { attachTab, openTab, tabs, updateTab, setActiveTab } = useTabs()
+  const { attachTab, openTab, tabs, updateTab, setActiveTab, activeTabId, closeTabs } = useTabs()
+  useEffect(() => {
+    const legacyTabs = tabs.filter((tab) => tab.type === 'route' && redirectLegacyCodePath(tab.url) !== tab.url)
+    if (!legacyTabs.length) return
+    const activeLegacy = legacyTabs.find((tab) => tab.id === activeTabId)
+    const settings = tabs.find((tab) => tab.type === 'route' && isSettingsPath(tab.url))
+    if (!settings) {
+      openSettingsRoute(normalizeSettingsPath(redirectLegacyCodePath((activeLegacy ?? legacyTabs[0]).url)))
+      if (!activeLegacy) setActiveTab(activeTabId)
+      return
+    }
+    if (activeLegacy) {
+      updateTab(settings.id, {
+        url: redirectLegacyCodePath(activeLegacy.url),
+        title: i18n.t('settings.title'),
+        icon: undefined
+      })
+    }
+    closeTabs(
+      legacyTabs.map((tab) => tab.id),
+      activeLegacy ? settings.id : activeTabId
+    )
+  }, [tabs, activeTabId, openSettingsRoute, updateTab, closeTabs, setActiveTab])
   const pendingNotesTabIdRef = useRef<string | null>(null)
   useEffect(() => {
     pendingNotesTabIdRef.current = null
@@ -164,8 +191,9 @@ export function useMainWindowNavigation() {
   const handledNavigationRequestIdRef = useRef<number | null>(null)
 
   const handleRoute = useCallback(
-    (to: string) => {
-      logger.info('Main window route request received', { path: to })
+    (requestedPath: string) => {
+      const to = redirectLegacyCodePath(requestedPath)
+      logger.info('Main window route request received', { path: requestedPath })
       if (isSettingsPath(to)) {
         openSettingsRoute(to)
       } else if (openTranslateRoute(to)) {

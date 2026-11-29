@@ -86,6 +86,8 @@ ipcApi.request('translate.open', {
 - The renderer subscribes to `ai.stream.chunk`, `ai.stream.done`, and
   `ai.stream.error` before it calls `translate.open`, because Main starts the
   stream synchronously.
+- On caller cancellation, the renderer unsubscribes and rejects with
+  `AbortError` before sending `ai.stream.abort` to stop the provider request.
 
 ## Model parameters
 
@@ -117,8 +119,9 @@ Home chat owns the message projection through its existing chat write boundary:
 3. Each accumulated response replaces that part through
    `ChatWrite.editMessage`; updates are serialized so a slower write cannot
    overwrite a later chunk.
-4. Completion waits for pending writes. Failure or abort removes the translation
-   part when that controller still owns the translation.
+4. Completion, failure, and cancellation wait for pending writes. Cancellation
+   preserves nonempty text already persisted. Failure or cancellation without
+   persisted text removes the translation part while the controller still owns it.
 
 This active path does not pass `messageId` to Main. Starting a new translation
 replaces the previous translation; failure does not restore that older result.
@@ -146,6 +149,7 @@ value. `translate.open` does not write `translate_history` rows.
   `translateRequestOptions.test.ts` cover directional/frozen models, operation
   parameters, sampling gates, trace ownership, and the fork stream contract.
 - `src/renderer/pages/home/messages/__tests__/homeMessageListAdapter.test.tsx`
-  covers the active chat translation write lifecycle.
+  covers keeping the translation active until its final write settles and
+  cancelling before the message query refreshes.
 - `src/main/ipc/handlers/__tests__/translate.test.ts` covers sender resolution
   and handler delegation.

@@ -10,43 +10,33 @@ import {
   buildTopicMessageFlowLiveState,
   type TopicMessageFlowLiveState
 } from '@renderer/components/chat/flow/topicMessageFlowLiveTree'
-import {
-  type TranslationOverlayEntry,
-  type TranslationOverlaySetter
-} from '@renderer/components/chat/messages/blocks/MessagePartsContext'
-import {
-  createOverlayRefreshHandoff,
-  useMessageStreamingLayers
-} from '@renderer/components/chat/messages/stream/useMessageStreamingLayers'
 import type { MessageListRuntime } from '@renderer/components/chat/messages/types'
 import { dispatchLocateMessage } from '@renderer/components/chat/messages/utils/dispatchLocateMessage'
 import type { ComposerContextValue } from '@renderer/components/composer/ComposerContext'
 import { useToolApprovalComposerOverrides } from '@renderer/components/composer/useToolApprovalComposerOverrides'
 import { useChatWithHistory } from '@renderer/hooks/useChatWithHistory'
 import { useConversationErrorToasts } from '@renderer/hooks/useConversationErrorToasts'
-import {
-  type ConversationHistoryAdapter,
-  type ReservedMessageSeedOptions,
-  useConversationTurnController
-} from '@renderer/hooks/useConversationTurnController'
-import { type ExecutionFinishEvent, useExecutionOverlay } from '@renderer/hooks/useExecutionOverlay'
-import {
-  useTopicAwaitingApproval,
-  useTopicOverlayHandoffOnTerminal,
-  useTopicStreamStatus
-} from '@renderer/hooks/useTopicStreamStatus'
+import { useConversationTurnController } from '@renderer/hooks/useConversationTurnController'
+import { useHistoryReplies } from '@renderer/hooks/useHistoryReplies'
+import type { ReplyHistory } from '@renderer/hooks/useHistoryRowUpdates'
+import { useStableStringArray } from '@renderer/hooks/useStableStringArray'
+import { useTopicCompletion } from '@renderer/hooks/useTopicCompletion'
+import { useTopicSpeech } from '@renderer/hooks/useTopicSpeech'
+import { useTopicAwaitingApproval, useTopicStreamStatus } from '@renderer/hooks/useTopicStreamStatus'
 import { toast } from '@renderer/services/toast'
 import { autoReadService } from '@renderer/services/voice'
 import type { Assistant } from '@renderer/types/assistant'
-import type { Topic } from '@renderer/types/topic'
-import { TopicType } from '@renderer/types/topic'
+import type { ExecutionFinishEvent } from '@renderer/types/message'
+import { type Topic, TopicType } from '@renderer/types/topic'
 import { removeTrailingDoubleSpaces } from '@renderer/utils/markdown'
 import {
   getAssistantRepliesForUser,
   isHighestPriorityAssistantReply,
   shouldHideOriginatingUserMessage
 } from '@renderer/utils/message/assistantReplyAutomation'
-import { mergeMessagesById } from '@renderer/utils/message/mergeMessagesById'
+import { createPartsByMessageId } from '@renderer/utils/message/exportView'
+import { mergeLiveReplies, mergeMessagesById } from '@renderer/utils/message/mergeMessagesById'
+import { activeReplyIds, replyParts } from '@renderer/utils/message/messagePartRows'
 import { isRenderableConversationMessage } from '@renderer/utils/message/messageProjection'
 import { getTextFromParts, hasTranslationParts } from '@renderer/utils/message/partsHelpers'
 import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
@@ -57,7 +47,7 @@ import type { ServiceTierSelection, UniqueModelId } from '@shared/data/types/mod
 import { hasClearContextPart, isBlankUserTurn } from '@shared/data/types/uiParts'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 
-import { useChatWriteActions } from './hooks/useChatWriteActions'
+import { type ReservedMessageSeedOptions, useChatWriteActions } from './hooks/useChatWriteActions'
 import { useToolApprovalBridge } from './hooks/useToolApprovalBridge'
 import { useTopicMessagesCache, type UseTopicMessagesCacheParams } from './hooks/useTopicMessagesCache'
 
@@ -78,9 +68,10 @@ export interface ChatTurnInput {
 interface UseChatRuntimeStateParams {
   topic: Topic
   isHistoryLoading: boolean
-  initialMessages: CherryUIMessage[]
+  replyHistory: ReplyHistory
+  displayIndex(id: string): number | undefined
   uiMessages: CherryUIMessage[]
-  refresh: () => Promise<CherryUIMessage[]>
+  refresh: () => Promise<void>
   activeNodeId: string | null
   messagesCacheMutate: UseTopicMessagesCacheParams['mutate']
   assistant?: Assistant
@@ -127,7 +118,8 @@ function executionAttemptKey(execution: ActiveExecution): number {
 export function useChatRuntimeState({
   topic,
   isHistoryLoading,
-  initialMessages,
+  replyHistory,
+  displayIndex,
   uiMessages,
   refresh,
   activeNodeId,
@@ -138,8 +130,8 @@ export function useChatRuntimeState({
 }: UseChatRuntimeStateParams) {
   const [scrollToBottomOnSend] = usePreference('chat.message.scroll_to_bottom_on_send')
   const [autoReadEnabled] = usePreference('feature.voice.auto_read.enabled')
-  const { regenerate, stop, setMessages, activeExecutions } = useChatWithHistory(topic.id, initialMessages, refresh)
-  const { isPending: isTopicStreamPending } = useTopicStreamStatus(topic.id)
+  const { regenerate, stop, activeExecutions, projection } = useChatWithHistory(topic.id, refresh)
+  const { status: streamStatus, isPending: isTopicStreamPending } = useTopicStreamStatus(topic.id)
   const isTopicAwaitingApproval = useTopicAwaitingApproval(topic.id)
   const messages = uiMessages
   const messagesRef = useRef(messages)
@@ -168,14 +160,6 @@ export function useChatRuntimeState({
     else dispatchLocateMessage(messageListRuntimeRef.current, messageId, highlight)
   }, [])
 
-  // PR 3: the effect that pushed `uiMessages` into `useChat.setMessages` after
-  // every terminal render was the user's banned anti-pattern (effect-driven
-  // mutation of SWR-read data into another store). The only consumer that
-  // needs `useChat.state.messages` hydrated is `regenerate({ messageId })` for
-  // anchor resolution — that snapshot now happens synchronously at the call
-  // site inside `chatWriteActions.regenerateWithCapabilities`.
-
-  const [translationOverlay, setTranslationOverlayMap] = useState<Record<string, TranslationOverlayEntry>>({})
   const [branchLiveMessages, setBranchLiveMessages] = useState<CherryUIMessage[]>([])
   const [branchLiveExecutions, setBranchLiveExecutions] = useState<ActiveExecution[]>([])
   const terminalStatusByMessageIdRef = useRef<Map<string, MessageStatus>>(new Map())
@@ -204,26 +188,6 @@ export function useChatRuntimeState({
       current && current.previousActiveNodeId !== activeNodeId ? null : current
     )
   }, [activeNodeId])
-  const setTranslationOverlay = useCallback<TranslationOverlaySetter>((messageId, entry) => {
-    setTranslationOverlayMap((prev) => {
-      if (entry == null) {
-        if (!(messageId in prev)) return prev
-        const next = { ...prev }
-        delete next[messageId]
-        return next
-      }
-      const existing = prev[messageId]
-      if (
-        existing &&
-        existing.content === entry.content &&
-        existing.targetLanguage === entry.targetLanguage &&
-        existing.sourceLanguage === entry.sourceLanguage
-      ) {
-        return prev
-      }
-      return { ...prev, [messageId]: entry }
-    })
-  }, [])
   const branchActiveExecutions = useMemo(
     () => mergeActiveExecutions([...activeExecutions], branchLiveExecutions),
     [activeExecutions, branchLiveExecutions]
@@ -240,52 +204,37 @@ export function useChatRuntimeState({
   }, [branchActiveExecutions])
 
   const finishRef = useRef<((executionId: string, event: ExecutionFinishEvent) => void) | undefined>(undefined)
-  const {
-    overlay,
-    liveAssistants,
-    disposeOverlay,
-    reset: resetOverlay
-  } = useExecutionOverlay(topic.id, branchActiveExecutions, {
-    onUpdate: (_executionId, event) =>
-      autoReadService.update({
-        ...event,
-        enabled: autoReadEnabled,
-        scope: topic.id,
-        eligible: event.message.id === branchFlowActiveNodeIdRef.current
-      }),
-    onLeave: () => autoReadService.cancelScope(topic.id),
-    onFinish: (executionId, event) => {
-      errorToastsRef.current?.onFinish(executionId, event)
-      finishRef.current?.(executionId, event)
-    }
-  })
-
-  // Deterministic overlay→DB handoff at terminal (see hook docs); branch
-  // bookkeeping stays in `handleExecutionFinish`.
-  useTopicOverlayHandoffOnTerminal(topic.id, createOverlayRefreshHandoff(refresh, resetOverlay), liveAssistants)
-
-  const { partsByMessageId, liveMessageIds, streamingLayers } = useMessageStreamingLayers({
-    messages,
-    overlay,
-    executions: branchActiveExecutions,
-    liveAssistants,
-    translationOverlay
-  })
-  const activeAwaitingInputMessageId = useMemo(
-    () =>
-      activeNodeId
-        ? (messages.find(
-            (message) =>
-              message.id === activeNodeId &&
-              isBlankUserTurn({
-                role: message.role,
-                status: message.metadata?.status,
-                parts: message.parts
-              })
-          )?.id ?? null)
-        : null,
-    [activeNodeId, messages]
+  const liveAssistants = useHistoryReplies(projection, branchActiveExecutions, replyHistory, streamStatus)
+  useTopicSpeech(topic.id, branchActiveExecutions, autoReadEnabled, (_executionId, event) =>
+    autoReadService.update({
+      ...event,
+      enabled: autoReadEnabled,
+      scope: topic.id,
+      eligible: (event.type === 'snapshot' ? event.message.id : event.messageId) === branchFlowActiveNodeIdRef.current
+    })
   )
+  useTopicCompletion(topic.id, branchActiveExecutions, (executionId, event) => {
+    errorToastsRef.current?.onFinish(executionId, event)
+    finishRef.current?.(executionId, event)
+  })
+
+  const persistedPartsByMessageId = useMemo(() => createPartsByMessageId(messages), [messages])
+  const partsByMessageId = useMemo(
+    () => replyParts(persistedPartsByMessageId, liveAssistants),
+    [persistedPartsByMessageId, liveAssistants]
+  )
+  const liveMessageIds = useStableStringArray(activeReplyIds(branchActiveExecutions, liveAssistants))
+  const streamingLayers = useMemo(
+    () => ({ historyPartsByMessageId: persistedPartsByMessageId, liveMessageIds }),
+    [persistedPartsByMessageId, liveMessageIds]
+  )
+  const activeAwaitingInputMessageId = useMemo(() => {
+    const index = activeNodeId ? displayIndex(activeNodeId) : undefined
+    const active = index === undefined ? undefined : messages[index]
+    return active && isBlankUserTurn({ role: active.role, status: active.metadata?.status, parts: active.parts })
+      ? active.id
+      : null
+  }, [activeNodeId, displayIndex, messages])
   const composerChatTarget = useMemo<ComposerChatTarget>(
     () => ({
       parentAnchorId: activeNodeId,
@@ -293,9 +242,14 @@ export function useChatRuntimeState({
     }),
     [activeAwaitingInputMessageId, activeNodeId]
   )
-  const visibleHistory = useMemo(() => projectVisibleCompactionBoundary(messages), [messages])
+  const visibleHistory = useMemo(() => {
+    const history = projectVisibleCompactionBoundary(messages)
+    if (history.messages.length === messages.length) return { ...history, messages, displayIndex }
+    const positions = new Map(history.messages.map((message, index) => [message.id, index]))
+    return { ...history, displayIndex: (id: string) => positions.get(id) }
+  }, [messages, displayIndex])
   const displayMessages = useMemo(
-    () => mergeMessagesById(visibleHistory.messages, liveAssistants),
+    () => mergeLiveReplies(visibleHistory.messages, liveAssistants, visibleHistory.displayIndex, 'append'),
     [visibleHistory, liveAssistants]
   )
 
@@ -306,10 +260,6 @@ export function useChatRuntimeState({
   // comes from refreshed DB state, then Main starts the continuation after
   // every approval settles.
   const respondToolApproval = useToolApprovalBridge(topic.id)
-  const persistedPartsByMessageId = useMemo(
-    () => Object.fromEntries(uiMessages.map((message) => [message.id, message.parts])),
-    [uiMessages]
-  )
   const toolApprovalComposerOverrides = useToolApprovalComposerOverrides({
     topicId: topic.id,
     partsByMessageId,
@@ -347,14 +297,6 @@ export function useChatRuntimeState({
       await seedMessagesCache(reservedMessages, { preserveActiveNode })
     },
     [activeNodeId, seedMessagesCache]
-  )
-  const historyAdapter = useMemo<ConversationHistoryAdapter>(
-    () => ({
-      seedReservedMessages,
-      refresh,
-      rollback: cache.rollbackBranch
-    }),
-    [cache.rollbackBranch, refresh, seedReservedMessages]
   )
   const ensureConversation = useCallback(
     async ({ options }: ChatTurnInput) => {
@@ -396,11 +338,17 @@ export function useChatRuntimeState({
     { topicId: string; parentAnchorId: string | null }
   >({
     scopeKey: topic.id,
-    historyAdapter,
+    onRollback: cache.rollbackBranch,
     ensureConversation,
     buildStreamRequest,
     refreshMetadata,
-    onAccepted: (ack) => errorToastsRef.current?.track(ack.activeExecutions, ack.reservedMessages),
+    onAccepted: (ack) => {
+      if (!ack.reservedMessages?.length) {
+        errorToastsRef.current?.track(ack.activeExecutions, ack.reservedMessages)
+        return
+      }
+      return seedReservedMessages(ack.reservedMessages, ack)
+    },
     onError: (error, input) =>
       errorToastsRef.current?.report(
         error,
@@ -412,8 +360,12 @@ export function useChatRuntimeState({
 
   const activeStreamingMessageIds = useMemo(() => new Set(liveMessageIds), [liveMessageIds])
   const activeAnchorMessages = useMemo(
-    () => messages.filter((message) => activeStreamingMessageIds.has(message.id)),
-    [activeStreamingMessageIds, messages]
+    () =>
+      liveMessageIds
+        .flatMap((id) => displayIndex(id) ?? [])
+        .sort((a, b) => a - b)
+        .map((index) => messages[index]),
+    [displayIndex, liveMessageIds, messages]
   )
   const branchFlowLiveMessages = useMemo(
     () => projectBranchFlowMessages(branchLiveMessages, activeAnchorMessages, liveAssistants),
@@ -469,7 +421,10 @@ export function useChatRuntimeState({
   ])
 
   const handleExecutionFinish = useCallback(
-    (executionId: string, { attemptId, message, isAbort, isError }: ExecutionFinishEvent) => {
+    (
+      executionId: string,
+      { attemptId, message, isAbort, isError, userMessageId: executionUserId }: ExecutionFinishEvent
+    ) => {
       void autoReadService.consume({
         enabled: autoReadEnabled,
         message,
@@ -484,12 +439,9 @@ export function useChatRuntimeState({
       void (async () => {
         let didMutateMessages = false
         try {
-          if (isError || !message.parts?.length) {
-            await cache.rollbackBranch()
-          }
           const persistedMessages = messagesRef.current
           const persistedMessage = persistedMessages.find((candidate) => candidate.id === message.id) ?? message
-          const userMessageId = persistedMessage.metadata?.parentId
+          const userMessageId = persistedMessage.metadata?.parentId ?? executionUserId
           const siblingReplies = userMessageId
             ? getAssistantRepliesForUser(mergeMessagesById(persistedMessages, [persistedMessage]), userMessageId)
             : []
@@ -595,14 +547,6 @@ export function useChatRuntimeState({
               (execution) => !finishedBranchExecutionKeysRef.current.has(executionAttemptKey(execution))
             )
             if (hasRemainingExecutions) {
-              if (!isError && message.parts?.length) {
-                try {
-                  await refresh()
-                } catch (err) {
-                  logger.warn('failed to refresh messages after branch execution finish', err as Error)
-                }
-              }
-              disposeOverlay(message.id)
               setBranchLiveMessages((current) => current.filter((item) => item.id !== message.id))
             } else {
               setBranchLiveMessages([])
@@ -614,29 +558,25 @@ export function useChatRuntimeState({
         }
       })()
     },
-    [autoReadEnabled, cache, disposeOverlay, invalidateCache, onBranchLiveStateChange, refresh, topic.id, topic.type]
+    [autoReadEnabled, invalidateCache, onBranchLiveStateChange, refresh, topic.id, topic.type]
   )
   finishRef.current = handleExecutionFinish
 
   const shouldRenderHomeComposer = false
+  const isTurnBusy =
+    isTopicStreamPending || isTopicAwaitingApproval || turnPhase === 'persisting' || turnPhase === 'opening'
 
   const { actions: chatWriteActions, retryFailedMessage } = useChatWriteActions({
     topic,
     uiMessages: messages,
     activeNodeId,
     regenerate,
-    setMessages,
     stop,
     refresh,
     cache,
     seedReservedMessages,
     scrollToBottom,
-    startNewContextBlocked:
-      isHistoryLoading ||
-      isTopicStreamPending ||
-      isTopicAwaitingApproval ||
-      turnPhase === 'persisting' ||
-      turnPhase === 'opening',
+    startNewContextBlocked: isHistoryLoading || isTurnBusy,
     assistant,
     composerModelId
   })
@@ -671,14 +611,13 @@ export function useChatRuntimeState({
     compactionBoundary: visibleHistory.boundary,
     partsByMessageId,
     streamingLayers,
+    isTurnBusy,
     shouldRenderHomeComposer,
     chatWriteActions,
     bindMessageListRuntime,
     locateMessage,
     sendMessage,
     composerChatTarget,
-    composerContext,
-    translationOverlay,
-    setTranslationOverlay
+    composerContext
   }
 }

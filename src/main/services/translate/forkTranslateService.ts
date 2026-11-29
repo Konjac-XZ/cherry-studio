@@ -207,6 +207,7 @@ export class TranslateService {
         streamId: req.streamId,
         ...(traceTopicId && { traceTopicId, rootSpan: turnTrace?.rootSpan }),
         uniqueModelId,
+        utilityTask: true,
         prompt: content,
         listener: listeners,
         reasoningEffort,

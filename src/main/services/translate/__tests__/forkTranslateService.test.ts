@@ -277,6 +277,7 @@ describe('translateService.open', () => {
           {
             streamId: string
             uniqueModelId: string
+            utilityTask?: boolean
             prompt: string
             reasoningEffort?: string
             listener: { id: string } | Array<{ id: string }>
@@ -286,6 +287,7 @@ describe('translateService.open', () => {
     )[0][0]
     expect(arg.streamId).toBe(streamId)
     expect(arg.uniqueModelId).toBe('openai::gpt-4o')
+    expect(arg.utilityTask).toBe(true)
     expect(arg.prompt).toBe('Translate to English: hello')
     // Prefer thinking off, or the lowest supported tier when the model cannot turn it off.
     expect(arg.reasoningEffort).toBe('none')

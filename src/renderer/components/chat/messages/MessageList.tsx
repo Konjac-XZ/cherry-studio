@@ -1,4 +1,15 @@
-import { type ComponentProps, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  lazy,
+  type ReactNode,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 
 import { HtmlArtifactPopupHost } from '@renderer/components/chat/HtmlArtifactPopupContext'
 import { useChatLayoutMode } from '@renderer/components/chat/layout/ChatLayoutModeContext'
@@ -7,8 +18,10 @@ import MultiSelectActionPopup from '@renderer/components/chat/messages/MultiSele
 import LoadingIcon from '@renderer/components/icons/LoadingIcon'
 import SelectionContextMenu from '@renderer/components/SelectionContextMenu'
 import { useTimer } from '@renderer/hooks/useTimer'
+import { EVENT_NAMES, EventEmitter } from '@renderer/services/EventService'
 import { removeSpecialCharactersForFileName } from '@renderer/utils/file'
 import { dataUrlToBlob } from '@renderer/utils/image'
+import { messagePartsAt } from '@renderer/utils/message/messagePartRows'
 import { classNames } from '@renderer/utils/style'
 import type { MultiModelMessageStyle } from '@shared/data/preference/preferenceTypes'
 import type { CherryMessagePart } from '@shared/data/types/message'
@@ -19,9 +32,9 @@ import { MessageCompactionBoundary } from './frame/MessageCompactionBoundary'
 import { MessageListInitialLoading } from './layout/MessageListLoading'
 import { MessagesContainer } from './layout/shared'
 import MessageAnchorLine from './list/MessageAnchorLine'
-import { MessageCaptureLeaseProvider, useMessageCaptureLeases } from './list/MessageCaptureLeaseContext'
 import MessageGroup from './list/MessageGroup'
 import { MessageListSearch } from './list/MessageListSearch'
+import { MessageMountLeaseProvider, useMessageMountLeases } from './list/MessageMountLeaseContext'
 import {
   MESSAGE_VIRTUAL_LIST_DEFAULT_BOTTOM_PADDING_PX,
   MESSAGE_VIRTUAL_LIST_DEFAULT_TOP_PADDING_PX,
@@ -38,12 +51,13 @@ import {
   useMessageListUi,
   useMessageRenderConfig
 } from './MessageListProvider'
-import { CHAT_CAPTURE_BACKDROP_VARIABLE, defaultMessageRenderConfig } from './types'
-import { getLatestAssistantGroupKey, getMessageGroupKey } from './utils/messageGroupKey'
+import { CHAT_CAPTURE_BACKDROP_VARIABLE, defaultMessageRenderConfig, type MessageListItem } from './types'
+import { dispatchLocateMessage } from './utils/dispatchLocateMessage'
+import { getLatestAssistantGroupKey, getMessageGroupKey, withHistoricalProcessGroups } from './utils/messageGroupKey'
 import { shouldUseWideLayoutForMessageGroup } from './utils/messageGroupLayout'
 import { getDirectAssistantModelsByUserId, shareDirectAssistantModelsByUserId } from './utils/messageListItem'
 import { createStableAnchorMessagesCache, stableAnchorMessages } from './utils/stableAnchorMessages'
-import { createStableGroupedMessagesCache, stableGroupedMessages } from './utils/stableGroupedMessages'
+import { stableGroupedMessages } from './utils/stableGroupedMessages'
 
 const MULTI_SELECT_BOTTOM_PADDING_PX = 96
 const MESSAGE_OUTLINE_LAYOUTS: MultiModelMessageStyle[] = ['horizontal', 'vertical', 'fold', 'grid']
@@ -109,6 +123,7 @@ type MessageGroupLayerProps = ComponentProps<typeof MessageGroup> & {
   compactionSummary?: string | null
   sidePaddingPx: number
   messageEndInsetPx: number
+  messageHead?: ReactNode
 }
 
 function MessageGroupLayer({
@@ -118,6 +133,7 @@ function MessageGroupLayer({
   railGutterPx,
   sidePaddingPx,
   messageEndInsetPx,
+  messageHead,
   messages,
   partsByMessageId,
   compactionSummary,
@@ -135,6 +151,7 @@ function MessageGroupLayer({
           paddingLeft: sidePaddingPx + railGutterPx,
           paddingRight: sidePaddingPx + messageEndInsetPx + railGutterPx
         }}>
+        {messageHead}
         <MessageGroup key={groupKey} {...messageGroupProps} messages={messages} partsByMessageId={partsByMessageId} />
         {compactionSummary ? <MessageCompactionBoundary key={compactionSummary} summary={compactionSummary} /> : null}
       </NarrowLayout>
@@ -148,7 +165,7 @@ function groupPartsShallowEqual(
   messages: MessageGroupLayerProps['messages']
 ): boolean {
   if (previous === next) return true
-  return messages.every((message) => previous?.[message.id] === next?.[message.id])
+  return messages.every((message) => messagePartsAt(previous, message.id) === messagePartsAt(next, message.id))
 }
 
 /**
@@ -172,11 +189,13 @@ const MessageLayer = memo(MessageGroupLayer, (previous, next) => {
     previous.messages === next.messages &&
     groupPartsShallowEqual(previous.partsByMessageId, next.partsByMessageId, next.messages) &&
     previous.captureMode === next.captureMode &&
+    previous.quoteTopicId === next.quoteTopicId &&
     previous.registerMessageElement === next.registerMessageElement &&
     previous.isLatestAssistantGroup === next.isLatestAssistantGroup &&
     previous.directAssistantModelsByUserId === next.directAssistantModelsByUserId &&
     previous.messageTail === next.messageTail &&
-    previous.compactionSummary === next.compactionSummary
+    previous.compactionSummary === next.compactionSummary &&
+    previous.messageHead === next.messageHead
   )
 })
 
@@ -200,14 +219,19 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   const { setForceWideLayout, railGutterPx, setRailGutterPx, sidePaddingPx, messageEndInsetPx } = useChatLayoutMode()
   const {
     topic,
-    messages,
     beforeList,
     afterMessages,
+    messageHead,
     messageTail,
     compactionBoundary,
     hasOlder = false,
     messageNavigation
   } = data
+  const historicalProcessCache = useRef(new WeakMap<MessageListItem, MessageListItem>())
+  const messages = useMemo(
+    () => withHistoricalProcessGroups(data.messages, partsByMessageId, historicalProcessCache.current),
+    [data.messages, partsByMessageId]
+  )
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const { setTimeoutTimer } = useTimer()
   const isMultiSelectMode = selection?.isMultiSelectMode ?? false
@@ -224,15 +248,19 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const topicImageCaptureRef = useRef<HTMLDivElement | null>(null)
   const messageElements = useRef<Map<string, HTMLElement>>(new Map())
-  const { leasedMessageIds, acquireMessageCaptureLease } = useMessageCaptureLeases()
+  const { leasedMessageIds, acquireMessageMountLease } = useMessageMountLeases()
   const isLoadingMoreRef = useRef(false)
   const [groupLayoutOverrides, setGroupLayoutOverrides] = useState<Record<string, MultiModelMessageStyle>>({})
   const [topicImageCaptureActions, setTopicImageCaptureActions] = useState<PendingTopicImageRuntimeAction[]>([])
   const topicImageCaptureActionsRef = useRef<PendingTopicImageRuntimeAction[]>([])
 
-  const groupedMessagesCacheRef = useRef(createStableGroupedMessagesCache())
-  const groupedMessages = useMemo(() => stableGroupedMessages(messages, groupedMessagesCacheRef.current), [messages])
   const hasLeadingCompaction = Boolean(compactionBoundary && !compactionBoundary.afterMessageId)
+  const previousGroups = useRef<ReturnType<typeof stableGroupedMessages>>(undefined)
+  const { entries: groupedMessages, indexByKey } = useMemo(() => {
+    const groups = stableGroupedMessages(messages, previousGroups.current)
+    previousGroups.current = groups
+    return groups
+  }, [messages])
   const listItems = useMemo(
     () =>
       hasLeadingCompaction || afterMessages
@@ -244,7 +272,7 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
         : groupedMessages,
     [afterMessages, groupedMessages, hasLeadingCompaction]
   )
-  const captureLeaseGroupKeys = useMemo(() => {
+  const leasedGroupKeys = useMemo(() => {
     if (leasedMessageIds.length === 0) return []
 
     const leasedIds = new Set(leasedMessageIds)
@@ -289,14 +317,13 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   )
   const firstLiveGroupIndex = useMemo(() => {
     if (!streamingLayers) return 0
-    if (liveMessageIds.length === 0) return groupedMessages.length
-
-    const liveIndex = groupedMessages.findIndex(([, groupMessages]) =>
-      groupMessages.some((message) => liveMessageIdSet.has(message.id))
-    )
-    // Stream status can arrive before its placeholder joins the visible list.
-    return liveIndex >= 0 ? liveIndex : groupedMessages.length
-  }, [groupedMessages, liveMessageIdSet, liveMessageIds.length, streamingLayers])
+    let first = groupedMessages.length
+    for (const id of liveMessageIds) {
+      const message = messageById.get(id)
+      if (message) first = Math.min(first, indexByKey.get(getMessageGroupKey(message)) ?? first)
+    }
+    return first
+  }, [groupedMessages.length, indexByKey, liveMessageIds, messageById, streamingLayers])
   const { bindRuntime, copyImage, loadOlder, saveImage } = actions
   const getMessageUiState = useCallback(
     (messageId: string) => messageUi.getMessageUiState?.(messageId) ?? {},
@@ -338,12 +365,12 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
 
   const getMessageElement = useCallback((id: string) => messageElements.current.get(id) ?? null, [])
 
-  const messageCaptureLeaseContextValue = useMemo(
+  const messageMountLeaseContextValue = useMemo(
     () => ({
-      acquireMessageCaptureLease,
+      acquireMessageMountLease,
       getRenderedMessageElement: getMessageElement
     }),
-    [acquireMessageCaptureLease, getMessageElement]
+    [acquireMessageMountLease, getMessageElement]
   )
 
   const scrollToBottom = useCallback(() => {
@@ -453,6 +480,10 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   // at the very bottom the last turn wins regardless of its height.
   const updateActiveAnchorMessage = useCallback(() => {
     if (!shouldTrackAnchorPosition) return
+    if (messageListRef.current?.isFollowing()) {
+      setActiveAnchorMessageId(null)
+      return
+    }
 
     const scrollElement = scrollContainerRef.current ?? messageListRef.current?.getScrollElement()
     if (!scrollElement) return
@@ -492,6 +523,14 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   }, [messageById, shouldTrackAnchorPosition])
   const updateActiveAnchorMessageRef = useRef(updateActiveAnchorMessage)
   updateActiveAnchorMessageRef.current = updateActiveAnchorMessage
+  const activeAnchorFrameRef = useRef<number | null>(null)
+  const requestActiveAnchorUpdate = useCallback(() => {
+    if (activeAnchorFrameRef.current !== null) return
+    activeAnchorFrameRef.current = requestAnimationFrame(() => {
+      activeAnchorFrameRef.current = null
+      updateActiveAnchorMessageRef.current()
+    })
+  }, [])
 
   const loadMoreMessages = useCallback(() => {
     if (!hasOlder || isLoadingMoreRef.current || !loadOlder) return
@@ -692,14 +731,6 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
 
   useEffect(() => {
     if (!shouldTrackAnchorPosition) {
-      setActiveAnchorMessageId((current) => (current ? null : current))
-      return
-    }
-    updateActiveAnchorMessage()
-  }, [groupedMessages, shouldTrackAnchorPosition, updateActiveAnchorMessage])
-
-  useEffect(() => {
-    if (!shouldTrackAnchorPosition) {
       setRailGutterPx(0)
       return
     }
@@ -717,25 +748,39 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
     const resizeObserver = new ResizeObserver(updateRailGutter)
     resizeObserver.observe(scrollElement)
 
-    let frame: number | null = null
-    const handleAnchorUpdate = () => {
-      if (frame !== null) return
-      frame = requestAnimationFrame(() => {
-        frame = null
-        updateActiveAnchorMessageRef.current()
-      })
-    }
-    scrollElement.addEventListener('scroll', handleAnchorUpdate, { passive: true })
-    window.addEventListener('resize', handleAnchorUpdate)
+    scrollElement.addEventListener('scroll', requestActiveAnchorUpdate, { passive: true })
+    window.addEventListener('resize', requestActiveAnchorUpdate)
 
     // The layout owner survives topic switches, so preserve its width-derived gutter.
     return () => {
       resizeObserver.disconnect()
-      if (frame !== null) cancelAnimationFrame(frame)
-      scrollElement.removeEventListener('scroll', handleAnchorUpdate)
-      window.removeEventListener('resize', handleAnchorUpdate)
+      scrollElement.removeEventListener('scroll', requestActiveAnchorUpdate)
+      window.removeEventListener('resize', requestActiveAnchorUpdate)
     }
-  }, [data.isInitialLoading, data.listKey, setRailGutterPx, shouldTrackAnchorPosition, topic.id])
+  }, [
+    data.isInitialLoading,
+    data.listKey,
+    requestActiveAnchorUpdate,
+    setRailGutterPx,
+    shouldTrackAnchorPosition,
+    topic.id
+  ])
+
+  useEffect(() => {
+    if (shouldTrackAnchorPosition) {
+      requestActiveAnchorUpdate()
+    } else {
+      setActiveAnchorMessageId(null)
+    }
+  }, [groupedMessages, requestActiveAnchorUpdate, shouldTrackAnchorPosition, updateActiveAnchorMessage])
+
+  useEffect(() => {
+    return () => {
+      if (activeAnchorFrameRef.current === null) return
+      cancelAnimationFrame(activeAnchorFrameRef.current)
+      activeAnchorFrameRef.current = null
+    }
+  }, [shouldTrackAnchorPosition])
 
   useEffect(() => {
     return bindRuntime?.({
@@ -746,12 +791,20 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
     })
   }, [bindRuntime])
 
+  useEffect(() => {
+    if (!actions.bindMessageRuntime) return
+    return EventEmitter.on(EVENT_NAMES.LOCATE_QUOTED_MESSAGE, (messageId) => {
+      if (typeof messageId !== 'string' || !messageByIdRef.current.has(messageId)) return
+      dispatchLocateMessage({ locateMessage: scrollToMessageById }, messageId, true)
+    })
+  }, [actions.bindMessageRuntime, scrollToMessageById])
+
   const keepMountedKeys = useMemo(() => {
     const keys = new Set<string>()
     if (shouldKeepLatestAssistantGroupMounted && latestAssistantGroupKey) keys.add(latestAssistantGroupKey)
-    for (const key of captureLeaseGroupKeys) keys.add(key)
+    for (const key of leasedGroupKeys) keys.add(key)
     return [...keys]
-  }, [captureLeaseGroupKeys, latestAssistantGroupKey, shouldKeepLatestAssistantGroupMounted])
+  }, [leasedGroupKeys, latestAssistantGroupKey, shouldKeepLatestAssistantGroupMounted])
 
   if (data.isInitialLoading && (messages.length === 0 || data.isMessagesStale)) {
     return <MessageListInitialLoading />
@@ -802,7 +855,10 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
           scopeRef={messageListScopeRef}
         />
       )}
-      <SelectionContextMenu openBrowserUrl={actions.openBrowserUrl}>
+      <SelectionContextMenu
+        openBrowserUrl={actions.openBrowserUrl}
+        quoteTopicId={actions.locateMessage ? topic.id : undefined}
+        replyDisabled={isMultiSelectMode}>
         <div ref={messageListScopeRef} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <MessageVirtualList
             handleRef={messageListRef}
@@ -846,6 +902,10 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
                 messageTail && groupMessages.some((message) => message.id === messageTail.messageId)
                   ? messageTail
                   : undefined
+              const groupMessageHead =
+                messageHead && groupMessages.some((message) => message.id === messageHead.messageId)
+                  ? messageHead.content
+                  : undefined
               const props: MessageGroupLayerProps = {
                 groupKey: key,
                 isLive: groupIndex >= firstLiveGroupIndex,
@@ -853,9 +913,11 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
                 railGutterPx,
                 sidePaddingPx,
                 messageEndInsetPx,
+                quoteTopicId: actions.locateMessage ? topic.id : undefined,
                 isLatestAssistantGroup: key === latestAssistantGroupKey,
                 directAssistantModelsByUserId,
                 messageTail: groupMessageTail,
+                messageHead: groupMessageHead,
                 messages: groupMessages,
                 compactionSummary: groupMessages.some((message) => message.id === compactionBoundary?.afterMessageId)
                   ? compactionBoundary?.summary
@@ -919,6 +981,7 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
           liveMessageIds={liveMessageIds}
           railOpacity={railGutterPx / RAIL_GUTTER_MAX_PX}
           scrollToMessageId={scrollToMessageById}
+          bottomInset={(bottomOverlayInsets?.contentBottomPadding ?? 0) + scrollerBottomMargin}
         />
       )}
       {activeOutline && activeOutlineMessage && (
@@ -973,7 +1036,7 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
 
   return (
     <HtmlArtifactPopupHost>
-      <MessageCaptureLeaseProvider value={messageCaptureLeaseContextValue}>{messageList}</MessageCaptureLeaseProvider>
+      <MessageMountLeaseProvider value={messageMountLeaseContextValue}>{messageList}</MessageMountLeaseProvider>
     </HtmlArtifactPopupHost>
   )
 }

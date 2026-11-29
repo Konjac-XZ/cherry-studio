@@ -22,11 +22,7 @@ import { useCache } from '@data/hooks/useCache'
 import { useMultiplePreferences, usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import { useRightPanelActions, useRightPanelState } from '@renderer/components/chat/panes/Shell'
-// Direct `Selector/model` path: the `Selector` barrel re-exports `ModelSelector`
-// via a nested `export *`, which tsgo fails to resolve on main's program (it
-// resolves fine on feat's full program and via this path). Revert to the barrel
-// once main converges with feat. The `Selector` dir is byte-identical to feat.
-import { ModelSelector } from '@renderer/components/ModelSelector'
+import { CherryCloudModelSelector } from '@renderer/components/cherryCloud/CherryCloudModelSelector'
 import { Navbar } from '@renderer/components/Navbar'
 import TranslateSettings from '@renderer/components/translate/TranslateSettings'
 import {
@@ -1063,12 +1059,13 @@ const TranslatePageContent: FC = () => {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <ModelSelector
+              <CherryCloudModelSelector
                 multiple={false}
                 selectionType="id"
                 value={selectedModelId}
                 onSelect={handleModelIdSelect}
                 filter={modelSelectorFilter}
+                forUtilityTask
                 showTagFilter={false}
                 showPinnedModels
                 align="end"

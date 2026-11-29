@@ -1,24 +1,26 @@
 import {
   type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-  type UniqueIdentifier,
-  DndContext,
+  type DragMoveEvent,
   DragOverlay,
-  KeyboardSensor,
-  useDroppable,
-  useSensor,
-  useSensors
-} from '@dnd-kit/core'
-import { SortableContext, type SortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { CSS, useCombinedRefs } from '@dnd-kit/utilities'
-import React, { createContext, memo, use, useCallback, useMemo, useRef, useState } from 'react'
+  type DragStartEvent,
+  useDragDropManager,
+  useDroppable
+} from '@dnd-kit/react'
+import { useComputed } from '@dnd-kit/react/hooks'
+import { useSortable } from '@dnd-kit/react/sortable'
+import type React from 'react'
+import { createContext, memo, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { BlurCancelPointerSensor } from '@cherrystudio/ui'
+import { BUTTON_HANDLE_DRAG_SENSORS, DragDropRoot } from '@cherrystudio/ui'
+import { getInsertionSide, ROW_STEP_SORTABLE_PLUGINS } from '@renderer/utils/dragDrop'
 
 import DynamicVirtualList, { type DynamicVirtualListProps } from './DynamicVirtualList'
 import { buildGroupedVirtualRows, type GroupedVirtualListGroup, type GroupedVirtualListRow } from './GroupedVirtualList'
+
+type UniqueIdentifier = string | number
+
+type DragOperation = DragMoveEvent['operation']
 
 type GroupedSortableVirtualListRow<TGroup, TItem, THeader, TFooter> = GroupedVirtualListRow<
   TGroup,
@@ -47,6 +49,7 @@ type ItemDragData<TGroup, TItem> = DragDataBase<TGroup> & {
 }
 
 type GroupDragData<TGroup> = DragDataBase<TGroup> & {
+  groupRowType: 'header' | 'footer'
   rowType: 'group'
 }
 
@@ -158,6 +161,8 @@ export type GroupedSortableVirtualListDragCapabilities = {
   items?: boolean
   itemSameGroup?: boolean
   itemCrossGroup?: boolean
+  /** A same-group header release is a no-op. */
+  itemOwnGroupHeaderNoop?: boolean
 }
 
 export interface GroupedSortableVirtualListProps<
@@ -195,7 +200,6 @@ export interface GroupedSortableVirtualListProps<
   ) => number
   estimateGroupFooterSize?: (footer: TFooter, group: TGroup, groupIndex: number) => number
   disabled?: boolean
-  dragActivationDistance?: number
   dragHandle?: boolean
   dragCapabilities?: GroupedSortableVirtualListDragCapabilities
   canDragGroup?: (group: TGroup, groupIndex: number) => boolean
@@ -206,39 +210,24 @@ export interface GroupedSortableVirtualListProps<
   onDragEnd?: (payload: GroupedSortableVirtualListDragPayload<TGroup, TItem>) => void
 }
 
-type GroupedSortableDragHandleProps = Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners'> & {
-  ref: ReturnType<typeof useSortable>['setActivatorNodeRef']
-}
+type DragHandleRef = React.RefObject<HTMLButtonElement | null>
 
-const GroupedSortableDragHandleContext = createContext<GroupedSortableDragHandleProps | null>(null)
+const GroupedSortableDragHandleContext = createContext<DragHandleRef | undefined>(undefined)
 
-export function useGroupedSortableDragHandle(): GroupedSortableDragHandleProps | undefined {
-  return use(GroupedSortableDragHandleContext) ?? undefined
+export function useGroupedSortableDragHandle(): DragHandleRef | undefined {
+  return use(GroupedSortableDragHandleContext)
 }
 
 const DEFAULT_GROUP_HEADER_SIZE = 32
 const DEFAULT_GROUP_FOOTER_SIZE = 32
-const DEFAULT_DRAG_CAPABILITIES: Required<GroupedSortableVirtualListDragCapabilities> = {
+const DEFAULT_DRAG_CAPABILITIES: Omit<
+  Required<GroupedSortableVirtualListDragCapabilities>,
+  'itemOwnGroupHeaderNoop'
+> = {
   groups: false,
   items: true,
   itemSameGroup: true,
   itemCrossGroup: true
-}
-
-class ContextMenuSafePointerSensor extends BlurCancelPointerSensor {
-  static activators = [
-    {
-      eventName: 'onPointerDown',
-      handler: ({ nativeEvent: event }, { onActivation }) => {
-        if (!event.isPrimary || event.button !== 0 || event.ctrlKey) {
-          return false
-        }
-
-        onActivation?.({ event })
-        return true
-      }
-    }
-  ] as (typeof BlurCancelPointerSensor)['activators']
 }
 
 function toItemSortableId(id: UniqueIdentifier) {
@@ -261,6 +250,12 @@ function getEventData<TGroup, TItem>(data: unknown): RowDragData<TGroup, TItem> 
 
 function isItemDragData<TGroup, TItem>(data: RowDragData<TGroup, TItem>): data is ItemDragData<TGroup, TItem> {
   return data.rowType === 'item'
+}
+
+function isItemOverOwnGroupHeader<TGroup, TItem>(active: RowDragData<TGroup, TItem>, over: RowDragData<TGroup, TItem>) {
+  return (
+    isItemDragData(active) && !isItemDragData(over) && over.groupRowType === 'header' && active.groupId === over.groupId
+  )
 }
 
 function joinClassNames(...classNames: Array<false | null | string | undefined>) {
@@ -306,10 +301,12 @@ function buildDragStartPayload<TGroup, TItem>(
 function buildGroupDragData<TGroup>(
   group: TGroup,
   groupId: UniqueIdentifier,
-  groupIndex: number
+  groupIndex: number,
+  groupRowType: GroupDragData<TGroup>['groupRowType']
 ): GroupDragData<TGroup> {
   return {
     rowType: 'group',
+    groupRowType,
     group,
     groupId,
     groupIndex
@@ -384,24 +381,15 @@ function buildDragEndPayload<TGroup, TItem>(
   }
 }
 
-function getRectCenterY(rect: { top: number; height: number } | null | undefined) {
-  if (!rect) return null
-  return rect.top + rect.height / 2
-}
-
 function getItemDropPosition<TGroup, TItem>(
-  event: Pick<DragEndEvent, 'active' | 'over'>,
+  operation: DragOperation,
   active: RowDragData<TGroup, TItem>,
   over: RowDragData<TGroup, TItem>
 ): 'before' | 'after' {
   if (!isItemDragData(over)) return 'before'
 
-  const activeCenterY = getRectCenterY(event.active.rect?.current?.translated ?? event.active.rect?.current?.initial)
-  const overCenterY = getRectCenterY(event.over?.rect)
-
-  if (activeCenterY !== null && overCenterY !== null) {
-    return activeCenterY < overCenterY ? 'before' : 'after'
-  }
+  const side = getInsertionSide(operation)
+  if (side) return side
 
   if (isItemDragData(active) && active.groupId === over.groupId && active.itemIndexInGroup > over.itemIndexInGroup) {
     return 'before'
@@ -411,7 +399,7 @@ function getItemDropPosition<TGroup, TItem>(
 }
 
 function getDropPosition<TGroup, TItem>(
-  event: Pick<DragEndEvent, 'active' | 'over'>,
+  operation: DragOperation,
   active: RowDragData<TGroup, TItem>,
   over: RowDragData<TGroup, TItem>
 ): 'before' | 'after' {
@@ -419,18 +407,20 @@ function getDropPosition<TGroup, TItem>(
     return active.groupIndex < over.groupIndex ? 'after' : 'before'
   }
 
-  return getItemDropPosition(event, active, over)
+  return getItemDropPosition(operation, active, over)
 }
 
-function buildDropPayloadFromEvent<TGroup, TItem>(
-  event: Pick<DragEndEvent, 'active' | 'over'>,
-  activeDragData: RowDragData<TGroup, TItem> | null
+function buildDropPayloadFromOperation<TGroup, TItem>(
+  operation: DragOperation,
+  activeDragData: RowDragData<TGroup, TItem> | null,
+  itemOwnGroupHeaderNoop: boolean
 ) {
-  const active = getEventData<TGroup, TItem>(event.active.data.current) ?? activeDragData
-  const over = getEventData<TGroup, TItem>(event.over?.data.current)
+  const active = getEventData<TGroup, TItem>(operation.source?.data) ?? activeDragData
+  const over = getEventData<TGroup, TItem>(operation.target?.data)
   if (!active || !over) return null
+  if (itemOwnGroupHeaderNoop && isItemOverOwnGroupHeader(active, over)) return null
 
-  const position = getDropPosition(event, active, over)
+  const position = getDropPosition(operation, active, over)
   const payload = buildDragEndPayload(active, over, position)
   if (!payload) return null
 
@@ -448,23 +438,26 @@ function getDropPositionFromState<TGroup, TItem>(over: RowDragData<TGroup, TItem
   return dropState.position
 }
 
-function buildDropPayloadFromStateOrEvent<TGroup, TItem>(
-  event: Pick<DragEndEvent, 'active' | 'over'>,
+function buildDropPayloadFromStateOrOperation<TGroup, TItem>(
+  operation: DragOperation,
   activeDragData: RowDragData<TGroup, TItem> | null,
   dropState: OverDropState | null,
+  itemOwnGroupHeaderNoop: boolean,
   groupAppendDropTargets?: Map<UniqueIdentifier, ItemDragData<TGroup, TItem>>
 ) {
-  const active = getEventData<TGroup, TItem>(event.active.data.current) ?? activeDragData
-  const over = getEventData<TGroup, TItem>(event.over?.data.current)
+  const active = getEventData<TGroup, TItem>(operation.source?.data) ?? activeDragData
+  const over = getEventData<TGroup, TItem>(operation.target?.data)
   if (!active || !over) return null
+  if (itemOwnGroupHeaderNoop && isItemOverOwnGroupHeader(active, over)) return null
 
   const statePosition = getDropPositionFromState(over, dropState)
+  // Non-opted consumers require matching hover state before rewriting a group payload to an item anchor.
   const appendDropTarget =
-    statePosition !== null && isItemDragData(active) && !isItemDragData(over)
+    (itemOwnGroupHeaderNoop || statePosition !== null) && isItemDragData(active) && !isItemDragData(over)
       ? groupAppendDropTargets?.get(over.groupId)
       : undefined
   const payloadOver = appendDropTarget ?? over
-  const position = appendDropTarget ? 'after' : (statePosition ?? getDropPosition(event, active, over))
+  const position = appendDropTarget ? 'after' : (statePosition ?? getDropPosition(operation, active, over))
   const payload = buildDragEndPayload(active, payloadOver, position)
   if (!payload) return null
 
@@ -527,7 +520,7 @@ function getDropTargetRowState<TGroup, TItem>({
 
 function shouldDropPayload<TGroup, TItem>(
   payload: GroupedSortableVirtualListDragPayload<TGroup, TItem>,
-  dragCapabilities: Required<GroupedSortableVirtualListDragCapabilities>,
+  dragCapabilities: GroupedSortableVirtualListDragCapabilities,
   canDropGroup?: (args: CanDropGroupArgs<TGroup, TItem>) => boolean,
   canDropItem?: (args: CanDropItemArgs<TGroup, TItem>) => boolean
 ) {
@@ -569,31 +562,114 @@ function shouldDropPayload<TGroup, TItem>(
   )
 }
 
-type SortableItemRowProps<TGroup, TItem> = {
+type RowShellProps = {
+  children: React.ReactNode
+  dropIndicatorPosition?: DropIndicatorPosition | null
+  dropTargetProps: ReturnType<typeof getDropTargetRowState>['props']
+  isDragging?: boolean
+  ref: React.Ref<HTMLDivElement>
+  sourcePlaceholder?: boolean
+}
+
+function RowShell({
+  children,
+  dropIndicatorPosition,
+  dropTargetProps,
+  isDragging = false,
+  ref,
+  sourcePlaceholder = false
+}: RowShellProps) {
+  return (
+    <div
+      ref={ref}
+      data-dragging={isDragging || undefined}
+      {...dropTargetProps}
+      className={joinClassNames(dropTargetProps.className, dropIndicatorPosition ? 'relative' : undefined)}
+      style={{ opacity: isDragging || sourcePlaceholder ? 0.5 : undefined }}>
+      {dropIndicatorPosition ? <DropIndicator position={dropIndicatorPosition} /> : null}
+      {children}
+    </div>
+  )
+}
+
+type RowRegistrationProps<TGroup, TItem> = {
+  data: RowDragData<TGroup, TItem>
+  element: React.RefObject<HTMLDivElement | null>
+  id: string
+}
+
+// The library sets these on the row and never removes them when the draggable unregisters.
+const DRAG_ATTRIBUTES = [
+  'role',
+  'tabindex',
+  'aria-roledescription',
+  'aria-describedby',
+  'aria-pressed',
+  'aria-grabbed',
+  'aria-disabled'
+]
+
+function RowSortable<TGroup, TItem>({
+  element,
+  handle,
+  ...input
+}: RowRegistrationProps<TGroup, TItem> & {
+  disabled: boolean | { draggable: boolean; droppable: boolean }
+  handle?: DragHandleRef
+  index: number
+}) {
+  useSortable({
+    ...input,
+    element,
+    handle,
+    sensors: handle ? BUTTON_HANDLE_DRAG_SENSORS : undefined,
+    plugins: ROW_STEP_SORTABLE_PLUGINS,
+    transition: null
+  })
+
+  useEffect(() => {
+    const node = handle?.current ?? element.current
+    return () => DRAG_ATTRIBUTES.forEach((name) => node?.removeAttribute(name))
+  }, [element, handle])
+
+  return null
+}
+
+function RowDroppable<TGroup, TItem>(props: RowRegistrationProps<TGroup, TItem> & { disabled: boolean }) {
+  useDroppable(props)
+  return null
+}
+
+type ItemRowProps<TGroup, TItem> = {
   activeDragState: ActiveDragState<TGroup, TItem> | null
   children: React.ReactNode
   data: ItemDragData<TGroup, TItem>
   disabled: boolean
-  dropIndicatorPosition?: DropIndicatorPosition | null
-  freezeTransform?: boolean
-  draggableDisabled: boolean
   dragHandle: boolean
+  dropIndicatorPosition?: DropIndicatorPosition | null
+  draggableDisabled: boolean
+  index: number
   overDropState: OverDropState | null
   sourcePlaceholder?: boolean
 }
 
-function SortableItemRow<TGroup, TItem>({
+// The row element stays put when dragging turns on or off, so its content keeps its state and focus;
+// only the registration swaps. A row that cannot be dragged carries no drag role or aria-disabled.
+function ItemRow<TGroup, TItem>({
   activeDragState,
   children,
   data,
   disabled,
-  dropIndicatorPosition,
-  freezeTransform = false,
-  draggableDisabled,
   dragHandle,
+  dropIndicatorPosition,
+  draggableDisabled,
+  index,
   overDropState,
-  sourcePlaceholder = false
-}: SortableItemRowProps<TGroup, TItem>) {
+  sourcePlaceholder
+}: ItemRowProps<TGroup, TItem>) {
+  const element = useRef<HTMLDivElement>(null)
+  const handleRef = useRef<HTMLButtonElement>(null)
+  const handle = dragHandle && !draggableDisabled ? handleRef : undefined
   const dropTargetRowState = getDropTargetRowState({
     activeDragState,
     groupId: data.groupId,
@@ -605,40 +681,32 @@ function SortableItemRow<TGroup, TItem>({
     activeDragState?.active !== undefined &&
     isItemDragData(activeDragState.active) &&
     activeDragState.active.itemId === data.itemId
-  const { attributes, isDragging, listeners, setActivatorNodeRef, setNodeRef, transform, transition } = useSortable({
-    id: toItemSortableId(data.itemId),
-    data,
-    disabled: {
-      draggable: draggableDisabled,
-      droppable: disabled || (dropTargetRowState.isBlocked && !isActiveItem)
-    }
-  })
-  const setSortableNodeRef = useCombinedRefs(setNodeRef, setActivatorNodeRef)
-
-  const content = dragHandle ? (
-    <GroupedSortableDragHandleContext value={{ attributes, listeners, ref: setActivatorNodeRef }}>
-      {children}
-    </GroupedSortableDragHandleContext>
-  ) : (
-    children
-  )
+  const id = toItemSortableId(data.itemId)
+  const droppableDisabled = disabled || (dropTargetRowState.isBlocked && !isActiveItem)
 
   return (
-    <div
-      ref={setSortableNodeRef}
-      data-dragging={isDragging || undefined}
-      {...dropTargetRowState.props}
-      className={joinClassNames(dropTargetRowState.props.className, dropIndicatorPosition ? 'relative' : undefined)}
-      style={{
-        opacity: isDragging || sourcePlaceholder ? 0.5 : undefined,
-        transform: dropTargetRowState.isBlocked || freezeTransform ? undefined : CSS.Transform.toString(transform),
-        transition: dropTargetRowState.isBlocked || freezeTransform ? undefined : transition
-      }}
-      {...(!dragHandle ? attributes : {})}
-      {...(!dragHandle ? listeners : {})}>
-      {dropIndicatorPosition ? <DropIndicator position={dropIndicatorPosition} /> : null}
-      {content}
-    </div>
+    <>
+      <RowShell
+        ref={element}
+        isDragging={isActiveItem}
+        dropTargetProps={dropTargetRowState.props}
+        dropIndicatorPosition={dropIndicatorPosition}
+        sourcePlaceholder={sourcePlaceholder}>
+        <GroupedSortableDragHandleContext value={handle}>{children}</GroupedSortableDragHandleContext>
+      </RowShell>
+      {draggableDisabled ? (
+        <RowDroppable id={id} data={data} element={element} disabled={droppableDisabled} />
+      ) : (
+        <RowSortable
+          id={id}
+          index={index}
+          data={data}
+          element={element}
+          handle={handle}
+          disabled={{ draggable: disabled, droppable: droppableDisabled }}
+        />
+      )}
+    </>
   )
 }
 
@@ -650,7 +718,7 @@ type GroupHeaderRowProps<TGroup, TItem> = {
   disabled: boolean
   dragHandle: boolean
   dropIndicatorPosition?: DropIndicatorPosition | null
-  freezeTransform?: boolean
+  index: number
   overDropState: OverDropState | null
   sourcePlaceholder?: boolean
 }
@@ -663,123 +731,39 @@ function GroupHeaderRow<TGroup, TItem>({
   disabled,
   dragHandle,
   dropIndicatorPosition,
-  freezeTransform,
+  index,
   overDropState,
-  sourcePlaceholder
+  sourcePlaceholder = false
 }: GroupHeaderRowProps<TGroup, TItem>) {
-  if (draggable) {
-    return (
-      <SortableGroupHeaderRow
-        activeDragState={activeDragState}
-        data={data}
-        disabled={disabled}
-        dragHandle={dragHandle}
+  const element = useRef<HTMLDivElement>(null)
+  const handleRef = useRef<HTMLButtonElement>(null)
+  const handle = dragHandle && draggable ? handleRef : undefined
+  const dropTargetRowState = getDropTargetRowState({
+    activeDragState,
+    groupId: data.groupId,
+    overDropState,
+    rowId: data.groupId,
+    rowType: 'group'
+  })
+  const id = toGroupSortableId(data.groupId)
+  const rowDisabled = disabled || dropTargetRowState.isBlocked
+
+  return (
+    <>
+      <RowShell
+        ref={element}
+        isDragging={sourcePlaceholder}
+        dropTargetProps={dropTargetRowState.props}
         dropIndicatorPosition={dropIndicatorPosition}
-        freezeTransform={freezeTransform}
-        overDropState={overDropState}
         sourcePlaceholder={sourcePlaceholder}>
-        {children}
-      </SortableGroupHeaderRow>
-    )
-  }
-
-  return (
-    <DroppableGroupHeaderRow
-      activeDragState={activeDragState}
-      data={data}
-      disabled={disabled}
-      dropIndicatorPosition={dropIndicatorPosition}
-      overDropState={overDropState}
-      sourcePlaceholder={sourcePlaceholder}>
-      {children}
-    </DroppableGroupHeaderRow>
-  )
-}
-
-function SortableGroupHeaderRow<TGroup, TItem>({
-  activeDragState,
-  children,
-  data,
-  disabled,
-  dragHandle,
-  dropIndicatorPosition,
-  freezeTransform = false,
-  overDropState,
-  sourcePlaceholder = false
-}: Omit<GroupHeaderRowProps<TGroup, TItem>, 'draggable'>) {
-  const dropTargetRowState = getDropTargetRowState({
-    activeDragState,
-    groupId: data.groupId,
-    overDropState,
-    rowId: data.groupId,
-    rowType: 'group'
-  })
-  const { attributes, isDragging, listeners, setActivatorNodeRef, setNodeRef, transform, transition } = useSortable({
-    id: toGroupSortableId(data.groupId),
-    data,
-    disabled: disabled || dropTargetRowState.isBlocked
-  })
-  const setSortableNodeRef = useCombinedRefs(setNodeRef, setActivatorNodeRef)
-
-  const content = dragHandle ? (
-    <GroupedSortableDragHandleContext value={{ attributes, listeners, ref: setActivatorNodeRef }}>
-      {children}
-    </GroupedSortableDragHandleContext>
-  ) : (
-    children
-  )
-
-  return (
-    <div
-      ref={setSortableNodeRef}
-      data-dragging={isDragging || undefined}
-      {...dropTargetRowState.props}
-      className={joinClassNames(dropTargetRowState.props.className, dropIndicatorPosition ? 'relative' : undefined)}
-      style={{
-        opacity: isDragging || sourcePlaceholder ? 0.5 : undefined,
-        transform: dropTargetRowState.isBlocked || freezeTransform ? undefined : CSS.Transform.toString(transform),
-        transition: dropTargetRowState.isBlocked || freezeTransform ? undefined : transition
-      }}
-      {...(!dragHandle ? attributes : {})}
-      {...(!dragHandle ? listeners : {})}>
-      {dropIndicatorPosition ? <DropIndicator position={dropIndicatorPosition} /> : null}
-      {content}
-    </div>
-  )
-}
-
-function DroppableGroupHeaderRow<TGroup, TItem>({
-  activeDragState,
-  children,
-  data,
-  disabled,
-  dropIndicatorPosition,
-  overDropState,
-  sourcePlaceholder = false
-}: Omit<GroupHeaderRowProps<TGroup, TItem>, 'dragHandle' | 'draggable'>) {
-  const dropTargetRowState = getDropTargetRowState({
-    activeDragState,
-    groupId: data.groupId,
-    overDropState,
-    rowId: data.groupId,
-    rowType: 'group'
-  })
-  const { isOver, setNodeRef } = useDroppable({
-    id: toGroupSortableId(data.groupId),
-    data,
-    disabled: disabled || dropTargetRowState.isBlocked
-  })
-
-  return (
-    <div
-      ref={setNodeRef}
-      data-over={isOver || undefined}
-      {...dropTargetRowState.props}
-      className={joinClassNames(dropTargetRowState.props.className, dropIndicatorPosition ? 'relative' : undefined)}
-      style={{ opacity: sourcePlaceholder ? 0.5 : undefined }}>
-      {dropIndicatorPosition ? <DropIndicator position={dropIndicatorPosition} /> : null}
-      {children}
-    </div>
+        <GroupedSortableDragHandleContext value={handle}>{children}</GroupedSortableDragHandleContext>
+      </RowShell>
+      {draggable ? (
+        <RowSortable id={id} index={index} data={data} element={element} handle={handle} disabled={rowDisabled} />
+      ) : (
+        <RowDroppable id={id} data={data} element={element} disabled={rowDisabled} />
+      )}
+    </>
   )
 }
 
@@ -798,29 +782,47 @@ function GroupFooterRow<TGroup, TItem>({
   data,
   disabled,
   dropIndicatorPosition,
-  sourcePlaceholder = false
+  sourcePlaceholder
 }: GroupFooterRowProps<TGroup, TItem>) {
   const dropTargetRowState = getDropTargetRowState({
     activeDragState,
     groupId: data.groupId,
     overDropState: null
   })
-  const { setNodeRef } = useDroppable({
+  const { ref } = useDroppable({
     id: toGroupFooterDroppableId(data.groupId),
     data,
     disabled: disabled || dropTargetRowState.isBlocked
   })
 
   return (
-    <div
-      ref={setNodeRef}
-      {...dropTargetRowState.props}
-      className={joinClassNames(dropTargetRowState.props.className, dropIndicatorPosition ? 'relative' : undefined)}
-      style={{ opacity: sourcePlaceholder ? 0.5 : undefined }}>
-      {dropIndicatorPosition ? <DropIndicator position={dropIndicatorPosition} /> : null}
+    <RowShell
+      ref={ref}
+      dropTargetProps={dropTargetRowState.props}
+      dropIndicatorPosition={dropIndicatorPosition}
+      sourcePlaceholder={sourcePlaceholder}>
       {children}
-    </div>
+    </RowShell>
   )
+}
+
+/** Recomputes the drop state from the live operation; drag events fire before a move is applied. */
+function DropStateObserver({
+  resolve,
+  onChange
+}: {
+  resolve: (operation: DragOperation) => OverDropState | null
+  onChange: (state: OverDropState | null) => void
+}) {
+  const manager = useDragDropManager()
+  const state = useComputed(() => {
+    const operation = manager?.dragOperation
+    return operation?.status.dragging ? resolve(operation) : null
+  }, [manager, resolve]).value
+
+  useEffect(() => onChange(state), [onChange, state])
+
+  return null
 }
 
 function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = unknown>(
@@ -838,7 +840,6 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
     estimateItemSize,
     estimateGroupFooterSize,
     disabled = false,
-    dragActivationDistance = 6,
     dragHandle = false,
     dragCapabilities,
     canDragGroup,
@@ -859,11 +860,6 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
   const activeDragDataRef = useRef<RowDragData<TGroup, TItem> | null>(null)
   const overDropStateRef = useRef<OverDropState | null>(null)
 
-  const sensors = useSensors(
-    useSensor(ContextMenuSafePointerSensor, { activationConstraint: { distance: dragActivationDistance } }),
-    useSensor(KeyboardSensor)
-  )
-
   const rows = useMemo(
     () => buildGroupedVirtualRows(groups, Boolean(renderGroupHeader), Boolean(renderGroupFooter)),
     [groups, renderGroupFooter, renderGroupHeader]
@@ -871,26 +867,6 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
   const getEffectiveGroupBoundaryId = useCallback(
     (group: TGroup, groupIndex: number) => getGroupBoundaryId?.(group, groupIndex) ?? getGroupId(group, groupIndex),
     [getGroupBoundaryId, getGroupId]
-  )
-
-  const sortableIds = useMemo(
-    () =>
-      rows.flatMap((row) => {
-        if (row.type === 'item') {
-          return toItemSortableId(getItemId(row.item, row.itemIndex, row.group, row.groupIndex, row.itemIndexInGroup))
-        }
-
-        if (
-          row.type === 'group-header' &&
-          effectiveDragCapabilities.groups &&
-          (canDragGroup?.(row.group, row.groupIndex) ?? true)
-        ) {
-          return toGroupSortableId(getGroupId(row.group, row.groupIndex))
-        }
-
-        return []
-      }),
-    [canDragGroup, effectiveDragCapabilities.groups, getGroupId, getItemId, rows]
   )
 
   const groupAppendIndicatorTargets = useMemo(() => {
@@ -909,11 +885,12 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
         continue
       }
 
+      if (effectiveDragCapabilities.itemOwnGroupHeaderNoop && targets.get(groupId)?.row.type === 'item') continue
       targets.set(groupId, { position: 'before', row })
     }
 
     return targets
-  }, [getGroupId, rows])
+  }, [effectiveDragCapabilities.itemOwnGroupHeaderNoop, getGroupId, rows])
 
   const groupAppendDropTargets = useMemo(() => {
     const targets = new Map<UniqueIdentifier, ItemDragData<TGroup, TItem>>()
@@ -1013,11 +990,11 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
     (row: GroupedSortableVirtualListRow<TGroup, TItem, THeader, TFooter>): RowDragData<TGroup, TItem> | null => {
       const groupId = getGroupId(row.group, row.groupIndex)
       if (row.type === 'group-header') {
-        return buildGroupDragData(row.group, groupId, row.groupIndex)
+        return buildGroupDragData(row.group, groupId, row.groupIndex, 'header')
       }
 
       if (row.type === 'group-footer') {
-        return buildGroupDragData(row.group, groupId, row.groupIndex)
+        return buildGroupDragData(row.group, groupId, row.groupIndex, 'footer')
       }
 
       if (row.type === 'item') {
@@ -1107,25 +1084,13 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
     setOverDropState((current) => (isSameOverDropState(current, nextOverDropState) ? current : nextOverDropState))
   }, [])
 
-  const sortingStrategy = useCallback<SortingStrategy>(
-    (args) => {
-      if (activeDragState?.active) {
-        return null
-      }
-
-      return verticalListSortingStrategy(args)
-    },
-    [activeDragState]
-  )
-
   const handleDragStart = useCallback(
-    (event: DragStartEvent) => {
+    ({ operation }: DragStartEvent) => {
       clearDragState()
-      const active = getEventData<TGroup, TItem>(event.active.data.current)
+      const active = getEventData<TGroup, TItem>(operation.source?.data)
       if (active && canDragActive(active)) {
-        // dnd-kit drops active.data when virtualization unmounts the source row while scrolling.
         activeDragDataRef.current = active
-        const initialRect = event.active.rect.current.initial
+        const initialRect = operation.source?.element?.getBoundingClientRect()
         setActiveDragState({
           active,
           blockedGroupIds: buildBlockedGroupIds(active),
@@ -1137,34 +1102,38 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
     [buildBlockedGroupIds, canDragActive, clearDragState, onDragStart]
   )
 
-  const handleDragOver = useCallback(
-    (event: DragOverEvent) => {
-      const result = buildDropPayloadFromEvent<TGroup, TItem>(event, activeDragDataRef.current)
-      if (!result || !canDragActive(result.active)) {
-        clearOverDropState()
-        return
-      }
+  const resolveOverDropState = useCallback(
+    (operation: DragOperation): OverDropState | null => {
+      const result = buildDropPayloadFromOperation<TGroup, TItem>(
+        operation,
+        activeDragDataRef.current,
+        effectiveDragCapabilities.itemOwnGroupHeaderNoop === true
+      )
+      if (!result || !canDragActive(result.active)) return null
 
       if (
         result.payload.type === 'item' &&
         result.payload.overType === 'item' &&
         result.payload.activeId === result.payload.overId
       ) {
-        clearOverDropState()
-        return
+        return null
       }
 
-      if (!shouldDropPayload(result.payload, effectiveDragCapabilities, canDropGroup, canDropItem)) {
-        clearOverDropState()
-        return
-      }
+      if (!shouldDropPayload(result.payload, effectiveDragCapabilities, canDropGroup, canDropItem)) return null
 
-      updateOverDropState(getOverDropState(result.over, result.position))
+      return getOverDropState(result.over, result.position)
     },
-    [canDragActive, canDropGroup, canDropItem, clearOverDropState, effectiveDragCapabilities, updateOverDropState]
+    [canDragActive, canDropGroup, canDropItem, effectiveDragCapabilities]
   )
 
-  const isDragProjectionFrozen = activeDragState?.active !== undefined
+  const handleOverDropStateChange = useCallback(
+    (nextOverDropState: OverDropState | null) => {
+      if (nextOverDropState) updateOverDropState(nextOverDropState)
+      else clearOverDropState()
+    },
+    [clearOverDropState, updateOverDropState]
+  )
+
   const activeGroupPlaceholderId =
     activeDragState?.active !== undefined && !isItemDragData(activeDragState.active)
       ? activeDragState.active.groupId
@@ -1216,13 +1185,16 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
   )
 
   const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      const result = buildDropPayloadFromStateOrEvent<TGroup, TItem>(
-        event,
-        activeDragDataRef.current,
-        overDropStateRef.current,
-        groupAppendDropTargets
-      )
+    ({ canceled, operation }: DragEndEvent) => {
+      const result = canceled
+        ? null
+        : buildDropPayloadFromStateOrOperation<TGroup, TItem>(
+            operation,
+            activeDragDataRef.current,
+            overDropStateRef.current,
+            effectiveDragCapabilities.itemOwnGroupHeaderNoop === true,
+            groupAppendDropTargets
+          )
       clearDragState()
       if (!result || !canDragActive(result.active)) return
 
@@ -1244,12 +1216,12 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
   )
 
   const renderRow = useCallback(
-    (row: GroupedSortableVirtualListRow<TGroup, TItem, THeader, TFooter>) => {
+    (row: GroupedSortableVirtualListRow<TGroup, TItem, THeader, TFooter>, index: number) => {
       const groupId = getGroupId(row.group, row.groupIndex)
       const sourcePlaceholder = activeGroupPlaceholderId === groupId
 
       if (row.type === 'group-header') {
-        const data = buildGroupDragData(row.group, groupId, row.groupIndex)
+        const data = buildGroupDragData(row.group, groupId, row.groupIndex, 'header')
 
         return (
           <GroupHeaderRow
@@ -1258,7 +1230,7 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
             disabled={disabled}
             dragHandle={dragHandle}
             dropIndicatorPosition={getDropIndicatorPosition(row)}
-            freezeTransform={isDragProjectionFrozen}
+            index={index}
             overDropState={overDropState}
             sourcePlaceholder={sourcePlaceholder}
             draggable={
@@ -1270,7 +1242,7 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
       }
 
       if (row.type === 'group-footer') {
-        const data = buildGroupDragData(row.group, groupId, row.groupIndex)
+        const data = buildGroupDragData(row.group, groupId, row.groupIndex, 'footer')
 
         return (
           <GroupFooterRow
@@ -1300,18 +1272,18 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
       })
 
       return (
-        <SortableItemRow
+        <ItemRow
           activeDragState={activeDragState}
           data={data}
           disabled={disabled}
           dragHandle={dragHandle}
           dropIndicatorPosition={getDropIndicatorPosition(row)}
           draggableDisabled={itemDisabled}
-          freezeTransform={isDragProjectionFrozen}
+          index={index}
           overDropState={overDropState}
           sourcePlaceholder={sourcePlaceholder}>
           {renderItem(row.item, row.itemIndex, row.group, row.groupIndex, row.itemIndexInGroup)}
-        </SortableItemRow>
+        </ItemRow>
       )
     },
     [
@@ -1326,7 +1298,6 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
       getDropIndicatorPosition,
       getGroupId,
       getItemId,
-      isDragProjectionFrozen,
       overDropState,
       renderGroupFooter,
       renderGroupHeader,
@@ -1365,19 +1336,35 @@ function GroupedSortableVirtualList<TGroup, TItem, THeader = TGroup, TFooter = u
     </DragOverlay>
   )
 
+  // Auto-scroll would otherwise unmount the dragged row and leave its drop target a row behind.
+  const activeRowIndex = useMemo(() => {
+    const active = activeDragState?.active
+    if (!active) return -1
+    return rows.findIndex((row) =>
+      isItemDragData(active)
+        ? row.type === 'item' &&
+          getItemId(row.item, row.itemIndex, row.group, row.groupIndex, row.itemIndexInGroup) === active.itemId
+        : row.type === 'group-header' && getGroupId(row.group, row.groupIndex) === active.groupId
+    )
+  }, [activeDragState, getGroupId, getItemId, rows])
+  const { keepMountedIndexes: consumerKeepMountedIndexes } = virtualListProps
+  const keepMountedIndexes = useMemo(
+    () => (activeRowIndex < 0 ? consumerKeepMountedIndexes : [...(consumerKeepMountedIndexes ?? []), activeRowIndex]),
+    [activeRowIndex, consumerKeepMountedIndexes]
+  )
+
   return (
-    <DndContext
-      sensors={sensors}
-      onDragStart={handleDragStart}
-      onDragMove={handleDragOver}
-      onDragOver={handleDragOver}
-      onDragCancel={clearDragState}
-      onDragEnd={handleDragEnd}>
-      <SortableContext items={sortableIds} strategy={sortingStrategy}>
-        <DynamicVirtualList {...virtualListProps} list={rows} estimateSize={estimateRowSize} children={renderRow} />
-      </SortableContext>
+    <DragDropRoot onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+      <DropStateObserver resolve={resolveOverDropState} onChange={handleOverDropStateChange} />
+      <DynamicVirtualList
+        {...virtualListProps}
+        keepMountedIndexes={keepMountedIndexes}
+        list={rows}
+        estimateSize={estimateRowSize}
+        children={renderRow}
+      />
       {createPortal(dragOverlay, document.body)}
-    </DndContext>
+    </DragDropRoot>
   )
 }
 

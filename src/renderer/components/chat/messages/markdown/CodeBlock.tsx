@@ -9,7 +9,7 @@ import { INLINE_CODE_CLASS, useMarkdownCode } from '@renderer/components/markdow
 import { getCodeBlockId } from '@renderer/utils/markdownLight'
 import { classifyHtmlArtifactSource } from '@shared/utils/remarkHtmlArtifact'
 
-import { useMessageRenderConfig, useOptionalMessageListActions } from '../MessageListProvider'
+import { useOptionalMessageListActions, useOptionalMessageRenderConfig } from '../MessageListProvider'
 import type { InlineHtmlPreviewMode } from './ChatMarkdown'
 
 interface Props {
@@ -40,7 +40,7 @@ const CodeBlock: React.FC<Props> = ({
 }) => {
   const children = rawChildren ?? ''
   const { text, language, isIncomplete } = useMarkdownCode(children, className, sourceFormat)
-  const { codeFancyBlock } = useMessageRenderConfig()
+  const { codeFancyBlock } = useOptionalMessageRenderConfig()
 
   // 代码块 id
   const id = useMemo(() => getCodeBlockId(node?.position?.start), [node?.position?.start])

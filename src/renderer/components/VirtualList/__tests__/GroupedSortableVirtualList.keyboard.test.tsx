@@ -1,3 +1,4 @@
+import { installDndDomStubs } from '@test-mocks/dndDomStubs'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -44,11 +45,12 @@ vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: virtualMocks.useVirtualizer
 }))
 
-import { GroupedSortableVirtualList } from '..'
+import { GroupedSortableVirtualList, useGroupedSortableDragHandle } from '..'
 
 const groups = [{ group: { id: 'first' }, header: 'First', items: [{ id: 'alpha', label: 'Alpha' }] }]
 
 type RenderListOptions = {
+  dragHandle?: boolean
   draggableGroups?: boolean
   renderGroupHeader?: (header: string) => ReactNode
 }
@@ -56,7 +58,7 @@ type RenderListOptions = {
 function renderList(
   renderItem: (item: { id: string; label: string }) => ReactNode,
   onDragStart = vi.fn(),
-  { draggableGroups = false, renderGroupHeader }: RenderListOptions = {}
+  { dragHandle = false, draggableGroups = false, renderGroupHeader }: RenderListOptions = {}
 ) {
   render(
     <GroupedSortableVirtualList
@@ -64,6 +66,7 @@ function renderList(
       getGroupId={(group) => group.id}
       getItemId={(item) => item.id}
       dragCapabilities={{ groups: draggableGroups }}
+      dragHandle={dragHandle}
       estimateItemSize={() => 40}
       renderGroupHeader={renderGroupHeader}
       renderItem={renderItem}
@@ -75,7 +78,14 @@ function renderList(
   return onDragStart
 }
 
+function TestDragHandle({ label }: { label: string }) {
+  const handleRef = useGroupedSortableDragHandle()
+  return <button ref={handleRef} aria-label={`Reorder ${label}`} type="button" />
+}
+
 describe('GroupedSortableVirtualList keyboard activation', () => {
+  beforeAll(installDndDomStubs)
+
   it('does not start dragging when IME completion keys originate from a nested input', () => {
     const onDragStart = renderList((item) => <input aria-label={`Rename ${item.label}`} />)
 
@@ -91,10 +101,35 @@ describe('GroupedSortableVirtualList keyboard activation', () => {
     const onDragStart = renderList((item) => <span>{item.label}</span>)
     const user = userEvent.setup()
 
-    screen.getByRole('button', { name: 'Alpha' }).focus()
+    ;(await screen.findByRole('button', { name: 'Alpha' })).focus()
     await user.keyboard('{Enter}')
 
     await waitFor(() => expect(onDragStart).toHaveBeenCalledTimes(1))
+  })
+
+  it('limits keyboard drag activation to the handle when handles are enabled', async () => {
+    const user = userEvent.setup()
+    const onDragStart = renderList(
+      (item) => (
+        <div>
+          <TestDragHandle label={item.label} />
+          <button type="button">Edit {item.label}</button>
+        </div>
+      ),
+      vi.fn(),
+      { dragHandle: true }
+    )
+
+    screen.getByRole('button', { name: 'Edit Alpha' }).focus()
+    await user.keyboard('[Space]')
+    expect(onDragStart).not.toHaveBeenCalled()
+
+    const handle = screen.getByRole('button', { name: 'Reorder Alpha' })
+    await waitFor(() => expect(handle).toHaveAttribute('aria-roledescription'))
+    handle.focus()
+    await user.keyboard('[Space]')
+    await waitFor(() => expect(onDragStart).toHaveBeenCalledWith(expect.objectContaining({ type: 'item' })))
+    await user.keyboard('{Escape}')
   })
 
   it('does not start group dragging when IME completion keys originate from a nested input', () => {
@@ -118,7 +153,7 @@ describe('GroupedSortableVirtualList keyboard activation', () => {
     })
     const user = userEvent.setup()
 
-    screen.getByRole('button', { name: 'First' }).focus()
+    ;(await screen.findByRole('button', { name: 'First' })).focus()
     await user.keyboard('{Enter}')
 
     await waitFor(() => expect(onDragStart).toHaveBeenCalledTimes(1))

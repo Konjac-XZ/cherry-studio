@@ -22,6 +22,7 @@ import type { TranslateLanguage } from '@shared/data/types/translate'
 
 import { getSelectionActionErrorMessage } from '../errorMessage'
 import { ResultReadAloudButton } from './ResultReadAloudButton'
+import { ResultSaveToNotesButton } from './ResultSaveToNotesButton'
 import WindowFooter from './WindowFooter'
 
 // Lazy boundary (S6b): keeps the heavy message-content chain out of the action
@@ -195,15 +196,19 @@ const ActionTranslate: FC<Props> = ({ action, sourceEntityId, scrollToBottom }) 
   const isStreaming = isTranslating || isDetecting || isPreparing
   const error = completionError
 
-  const clear = useCallback(() => {
+  const cancelActiveTranslation = useCallback(() => {
     flowControllerRef.current?.abort()
     flowControllerRef.current = null
     cancelTranslate()
-    setContent('')
-    setCompletionError(null)
     setIsDetecting(false)
     setIsPreparing(false)
   }, [cancelTranslate])
+
+  const clear = useCallback(() => {
+    cancelActiveTranslation()
+    setContent('')
+    setCompletionError(null)
+  }, [cancelActiveTranslation])
 
   const fetchResult = useCallback(async () => {
     if (!selectedText || !initialized) return
@@ -358,10 +363,6 @@ const ActionTranslate: FC<Props> = ({ action, sourceEntityId, scrollToBottom }) 
     [t, targetLanguage, alterLanguage, isTranslating, getLanguage, handleChangeLanguage]
   )
 
-  const handlePause = () => {
-    clear()
-  }
-
   const handleRegenerate = () => {
     void fetchResult()
   }
@@ -477,9 +478,16 @@ const ActionTranslate: FC<Props> = ({ action, sourceEntityId, scrollToBottom }) 
         )}
       </div>
       <div className="min-h-3" />
-      <WindowFooter loading={isStreaming} onPause={handlePause} onRegenerate={handleRegenerate} content={content}>
+      <WindowFooter
+        loading={isStreaming}
+        onPause={cancelActiveTranslation}
+        onRegenerate={handleRegenerate}
+        content={content}>
         {!isStreaming && !error && content.trim() && (
-          <ResultReadAloudButton text={content} sourceEntityId={sourceEntityId} />
+          <>
+            <ResultReadAloudButton text={content} sourceEntityId={sourceEntityId} />
+            <ResultSaveToNotesButton selectedText={selectedText} resultText={content} />
+          </>
         )}
       </WindowFooter>
     </>

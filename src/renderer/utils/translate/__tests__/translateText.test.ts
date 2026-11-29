@@ -82,7 +82,7 @@ function createMocks(): {
         if (i >= 0) listeners.chunk.splice(i, 1)
       }
     }),
-    onStreamDone: vi.fn((cb: (data: { topicId: string; status: 'success' | 'paused' }) => void) => {
+    onStreamDone: vi.fn((cb: MockListeners['done'][number]) => {
       listeners.done.push(cb)
       return () => {
         const i = listeners.done.indexOf(cb)
@@ -394,18 +394,36 @@ describe('translateText (main-driven streaming)', () => {
   })
 
   describe('abort signal', () => {
-    it('settles and releases listeners on abort without waiting for a main-process event', async () => {
+    it.each(['', 'partial'])('does not complete a cancelled translation with output %j', async (partial) => {
       const controller = new AbortController()
-      const promise = translateText('source', TARGET, undefined, controller.signal)
+      const onResponse = vi.fn()
+      const promise = translateText('source', TARGET, onResponse, controller.signal)
+      const cancelled = expect(promise).rejects.toMatchObject({ name: 'AbortError' })
       await waitForOpen(mockRequest)
       const streamId = lastStreamId(mockRequest)
 
-      emitChunk(mockListeners, 'partial', streamId)
+      if (partial) emitChunk(mockListeners, partial, streamId)
       controller.abort()
-      await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+      emitChunk(mockListeners, 'late text', streamId)
+      emitDone(mockListeners, streamId, 'paused')
 
+      await cancelled
       expect(mockAi.streamAbort).toHaveBeenCalledWith({ topicId: streamId })
+      expect(onResponse.mock.calls).toEqual(partial ? [[partial, false]] : [])
       expect(mockListeners).toEqual({ chunk: [], done: [], error: [] })
+    })
+
+    it('unsubscribes when cancelling even if main sends no terminal event', async () => {
+      const controller = new AbortController()
+      const promise = translateText('source', TARGET, undefined, controller.signal)
+      const result = promise.catch((error: unknown) => error)
+      await waitForOpen(mockRequest)
+      mockAi.streamAbort.mockRejectedValueOnce(new Error('IPC unavailable'))
+
+      controller.abort()
+
+      expect(mockListeners).toEqual({ chunk: [], done: [], error: [] })
+      await expect(result).resolves.toMatchObject({ name: 'AbortError' })
     })
 
     it('rejects synchronously when the supplied signal is already aborted', async () => {

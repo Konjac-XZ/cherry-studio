@@ -8,7 +8,9 @@ vi.unmock('@cherrystudio/ui')
 
 import { ComposerToolRuntimeProvider } from '@renderer/components/composer/ComposerToolRuntime'
 import { QuickPanelProvider } from '@renderer/components/QuickPanel'
-import en from '@renderer/i18n/locales/en-us.json'
+import { composeLocale } from '@renderer/i18n/composeLocale'
+import customEnglish from '@renderer/i18n/custom-locales/en-us.json'
+import english from '@renderer/i18n/locales/en-us.json'
 import { TopicType, type Topic } from '@renderer/types/topic'
 import { createUniqueModelId } from '@shared/data/types/model'
 
@@ -20,7 +22,7 @@ vi.mock('@renderer/ipc', () => ({ ipcApi: { request } }))
 const i18n = createInstance()
 await i18n.init({
   lng: 'en-US',
-  resources: { 'en-US': { translation: en } },
+  resources: { 'en-US': { translation: composeLocale(english, customEnglish) } },
   keySeparator: false,
   interpolation: { escapeValue: false }
 })

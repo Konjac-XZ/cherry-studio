@@ -56,7 +56,7 @@ const ModelListGroup: React.FC<ModelListGroupProps> = ({
   onToggleOpen
 }) => {
   const { t } = useTranslation()
-  const dragHandleProps = useGroupedSortableDragHandle()
+  const dragHandleRef = useGroupedSortableDragHandle()
   const groupLabel = getModelGroupLabel(groupName, t)
   const groupModels = useMemo(() => items.map(({ model }) => model), [items])
   const deletableGroupModels = useMemo(
@@ -71,7 +71,7 @@ const ModelListGroup: React.FC<ModelListGroupProps> = ({
 
   const handleGroupHeaderKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'Enter' && event.key !== ' ') {
+      if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
         return
       }
 
@@ -117,14 +117,12 @@ const ModelListGroup: React.FC<ModelListGroupProps> = ({
             onKeyDown={handleGroupHeaderKeyDown}>
             <div className="flex min-w-0 flex-1 items-center gap-1">
               <button
-                ref={dragHandleProps?.ref}
+                ref={dragHandleRef}
                 type="button"
                 aria-label={t('richEditor.dragHandle')}
                 disabled={reorderDisabled}
                 className="flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground disabled:cursor-default disabled:opacity-30"
-                onClick={(event) => event.stopPropagation()}
-                {...dragHandleProps?.attributes}
-                {...dragHandleProps?.listeners}>
+                onClick={(event) => event.stopPropagation()}>
                 <GripVertical aria-hidden className="size-3.5" />
               </button>
               <div className={modelListClasses.groupToggleButton}>

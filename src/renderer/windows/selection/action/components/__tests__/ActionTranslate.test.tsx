@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as CherryStudioUi from '@cherrystudio/ui'
 import type * as RendererIpc from '@renderer/ipc'
+import { addNote } from '@renderer/services/NotesService'
 import {
   parsePersistedLangCode,
   type SelectionActionItem,
@@ -34,7 +35,9 @@ const state = vi.hoisted(() => {
     getLabel: vi.fn((language: TranslateLanguage) => language.value),
     detectLanguage: vi.fn(),
     translate: vi.fn(),
+    partialOutput: undefined as string | undefined,
     readAloud: vi.fn(async () => undefined),
+    addNote: vi.fn(async () => ({ path: '/notes/saved.md', name: 'saved' })),
     scrollToBottom: vi.fn()
   }
 })
@@ -45,6 +48,7 @@ vi.mock('@renderer/utils/translate/translateText', () => ({
     language: TranslateLanguage,
     onResponse?: (text: string, done: boolean) => void
   ) => {
+    if (state.partialOutput) onResponse?.(state.partialOutput, false)
     const result = await state.translate(text, language)
     onResponse?.(result, true)
     return result
@@ -61,6 +65,7 @@ vi.mock('@renderer/ipc', async (importOriginal) => ({
 }))
 
 vi.mock('@renderer/services/voice', () => ({ readTextAloud: state.readAloud }))
+vi.mock('@renderer/services/NotesService', () => ({ addNote: state.addNote }))
 
 const i18nMock = vi.hoisted(() => ({
   t: vi.fn((key: string, fallback?: string) => fallback ?? key)
@@ -140,7 +145,16 @@ vi.mock('@renderer/components/CopyButton', () => ({
 }))
 
 vi.mock('../WindowFooter', () => ({
-  default: ({ children }: { children?: React.ReactNode }) => <div data-testid="window-footer">{children}</div>
+  default: ({ children, loading, onPause }: { children?: React.ReactNode; loading: boolean; onPause: () => void }) => (
+    <div data-testid="window-footer">
+      {loading && (
+        <button type="button" onClick={onPause}>
+          Pause
+        </button>
+      )}
+      {children}
+    </div>
+  )
 }))
 
 vi.mock('react-i18next', () => ({
@@ -181,6 +195,7 @@ describe('ActionTranslate', () => {
     state.getLanguage.mockClear()
     state.getLabel.mockClear()
     state.translate.mockReset()
+    state.partialOutput = undefined
     state.scrollToBottom.mockReset()
     state.translate.mockImplementation(
       async (_text: string, language: TranslateLanguage) =>
@@ -192,6 +207,7 @@ describe('ActionTranslate', () => {
         })[language.langCode] ?? 'translated text'
     )
     state.readAloud.mockClear()
+    state.addNote.mockClear()
   })
 
   it('keeps the active result when detection callbacks refresh without changed inputs', async () => {
@@ -226,7 +242,7 @@ describe('ActionTranslate', () => {
     expect(screen.queryByText('首次翻译完成')).not.toBeInTheDocument()
   })
 
-  it('aborts the shared detection identity when the selection window unmounts', async () => {
+  it.each(['pausing', 'unmounting'])('aborts language detection when %s the selection action', async (action) => {
     let detectionSignal: AbortSignal | undefined
     state.detectLanguage.mockImplementation((_text: string, signal?: AbortSignal) => {
       detectionSignal = signal
@@ -240,10 +256,28 @@ describe('ActionTranslate', () => {
     )
     await waitFor(() => expect(detectionSignal).toBeDefined())
 
-    unmount()
+    if (action === 'pausing') fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    else unmount()
 
     expect(detectionSignal?.aborted).toBe(true)
     expect(state.translate).not.toHaveBeenCalled()
+  })
+
+  it('keeps streamed text when paused and ignores later output', async () => {
+    state.detectLanguage.mockResolvedValue('en-us')
+    state.partialOutput = 'Partial translation'
+    let finishTranslation: (text: string) => void = () => {}
+    state.translate.mockReturnValue(new Promise<string>((resolve) => (finishTranslation = resolve)))
+
+    render(
+      <ActionTranslate sourceEntityId="test-session" action={createAction()} scrollToBottom={state.scrollToBottom} />
+    )
+    expect(await screen.findByText('Partial translation')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    await act(async () => finishTranslation('Late translation'))
+
+    expect(screen.getByText('Partial translation')).toBeVisible()
+    expect(screen.queryByText('Late translation')).not.toBeInTheDocument()
   })
 
   it('forces wrapping for translation result content', async () => {
@@ -519,5 +553,38 @@ describe('ActionTranslate', () => {
 
     await waitFor(() => expect(settingsContent).toHaveFocus())
     expect(document.querySelectorAll('[data-slot="popover-content"]')).toHaveLength(1)
+  })
+
+  it('offers Save to Notes only after translation finishes and saves both original text and translation', async () => {
+    MockUsePreferenceUtils.setPreferenceValue('feature.notes.path', '/synthetic-notes')
+    state.detectLanguage.mockResolvedValue('en-us')
+    let resolveTranslate: (value: string) => void = () => {}
+    state.translate.mockReturnValue(
+      new Promise<string>((resolve) => {
+        resolveTranslate = resolve
+      })
+    )
+
+    render(
+      <ActionTranslate
+        action={createAction({ selectedText: 'ORIGINAL_SENTENCE' })}
+        sourceEntityId="opaque-session"
+        scrollToBottom={state.scrollToBottom}
+      />
+    )
+
+    await waitFor(() => expect(state.translate).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'notes.save' })).not.toBeInTheDocument()
+
+    await act(async () => resolveTranslate('TRANSLATED_SENTENCE'))
+    fireEvent.click(await screen.findByRole('button', { name: 'notes.save' }))
+
+    await waitFor(() =>
+      expect(addNote).toHaveBeenCalledWith(
+        'ORIGINAL_SENTENCE',
+        '> ORIGINAL_SENTENCE\n\nTRANSLATED_SENTENCE',
+        '/synthetic-notes'
+      )
+    )
   })
 })
