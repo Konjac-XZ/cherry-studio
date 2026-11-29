@@ -1,7 +1,7 @@
 import { clipboard } from 'electron'
 
 import { application } from '@application'
-import { translateService } from '@main/services/translate/forkTranslateService'
+import { translateService } from '@main/services/translate/translateService'
 import type { translateRequestSchemas } from '@shared/ipc/schemas/translate'
 import type { IpcHandlersFor, WindowId } from '@shared/ipc/types'
 

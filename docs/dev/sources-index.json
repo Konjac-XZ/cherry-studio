@@ -143,7 +143,7 @@
     },
     {
       "path": "docs/dev/references/ai/translation.md",
-      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/forkTranslateService.ts","src/main/services/translate/translateRequestOptions.ts","src/main/services/translate/translateService.ts","src/renderer/components/translate/TranslateSettings.tsx","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
+      "sources": ["src/main/ipc/handlers/translate.ts","src/main/services/translate/forkTranslateListeners.ts","src/main/services/translate/forkTranslatePolicy.ts","src/main/services/translate/translateRequestOptions.ts","src/main/services/translate/translateService.ts","src/renderer/components/translate/TranslateSettings.tsx","src/renderer/pages/home/messages/homeMessageListAdapter.tsx","src/renderer/utils/translate/translateText.ts","src/shared/data/preference/preferenceSchemas.ts","src/shared/ipc/schemas/translate.ts"]
     },
     {
       "path": "docs/dev/references/api-gateway/README.md",

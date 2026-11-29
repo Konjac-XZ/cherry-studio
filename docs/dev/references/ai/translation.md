@@ -6,7 +6,8 @@ sources:
   - src/main/services/translate/translateService.ts
   - src/shared/data/preference/preferenceSchemas.ts
   - src/renderer/utils/translate/translateText.ts
-  - src/main/services/translate/forkTranslateService.ts
+  - src/main/services/translate/forkTranslateListeners.ts
+  - src/main/services/translate/forkTranslatePolicy.ts
   - src/main/services/translate/translateRequestOptions.ts
   - src/renderer/components/translate/TranslateSettings.tsx
   - src/renderer/pages/home/messages/homeMessageListAdapter.tsx
@@ -45,7 +46,9 @@ The responsibilities deliberately split at the renderer/Main boundary:
 | Renderer caller | Preprocess the authoritative source, choose the operation, and decide whether message persistence or tracing applies |
 | `translateText` | Plan/freeze the model, generate a stream ID, subscribe before opening, accumulate chunks, and bridge abort |
 | `translate.open` handler | Validate the managed-window sender and delegate to the service |
-| `forkTranslateService` | Validate the frozen model and language, build the directional prompt, apply glossary/request options and model sampling gates, and open the prompt stream |
+| `translateService` | Validate the stream ID and target language, then open the prompt stream as a utility task |
+| `forkTranslatePolicy` | Resolve the frozen or directional model, build the prompt, and apply glossary and model sampling rules |
+| `forkTranslateListeners` | Attach optional tracing and message persistence to the stream |
 | `AiStreamManager` | Run the prompt stream and deliver chunks through the listener stack |
 
 `translateService` is a direct-import singleton because it owns no long-lived
@@ -91,8 +94,8 @@ ipcApi.request('translate.open', {
 
 ## Model parameters
 
-The active IPC handler delegates to `forkTranslateService`. It reads directional
-models, prompts, and separate translation/polish custom parameters from Main-side
+The IPC handler delegates to `translateService`. The fork policy reads directional
+models, prompts, and separate translation and polish custom parameters from Main-side
 Preference. Explicit provider reasoning parameters override the operation's
 auto-disable switch. Otherwise, auto-disable requests `none`: turn thinking off
 when supported, or select the lowest declared effort.
@@ -104,9 +107,8 @@ provider parameters remain explicit overrides. As in upstream, the gates use
 the model's declared reasoning vocabulary; endpoint-specific and custom provider
 reasoning are resolved later by the AI pipeline.
 
-The upstream `translateService` and its temperature/top-p/reasoning preferences
-remain available in the upstream implementation, but do not control the active
-fork route. PDF translation uses BabelDoc through the API gateway separately.
+Text translation uses the same utility-task access policy as language detection.
+It can use the built-in free model without signing in when that model is selected.
 
 ## Home message persistence
 
@@ -126,10 +128,9 @@ Home chat owns the message projection through its existing chat write boundary:
 This active path does not pass `messageId` to Main. Starting a new translation
 replaces the previous translation; failure does not restore that older result.
 
-The fork's optional `messageId` contract and `TranslationBackend` still exist:
-they replace the previous part only on success and discard paused or failed
-output. The old `useTranslateMessage` hook has no production caller; do not
-rewire Home to it or introduce another overlay owner.
+The optional `messageId` contract uses `TranslationBackend` to replace a
+message part on success and discard paused or failed output. Home renders
+translation through its normal message parts and owns the writes described above.
 
 Translate history is owned separately by the Translate page after preprocessing:
 the stored source is the authoritative processed source, not the raw clipboard
@@ -143,11 +144,10 @@ value. `translate.open` does not write `translate_history` rows.
 - `src/main/ai/streamManager/persistence/backends/__tests__/TranslationBackend.test.ts`
   covers message-part replacement and discard-on-cancel.
 - `src/main/services/translate/__tests__/translateService.test.ts` covers
-  upstream model/prompt resolution, model-parameter gating, request validation,
-  and stream dispatch.
-- `src/main/services/translate/__tests__/forkTranslateService.test.ts` and
-  `translateRequestOptions.test.ts` cover directional/frozen models, operation
-  parameters, sampling gates, trace ownership, and the fork stream contract.
+  directional and frozen models, prompt expansion, request validation, utility
+  stream dispatch, persistence, and trace ownership.
+- `src/main/services/translate/__tests__/translateRequestOptions.test.ts` covers
+  operation parameters and sampling gates.
 - `src/renderer/pages/home/messages/__tests__/homeMessageListAdapter.test.tsx`
   covers keeping the translation active until its final write settles and
   cancelling before the message query refreshes.
