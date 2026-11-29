@@ -54,9 +54,9 @@ type MessageListDataValue = Pick<
   MessageListState,
   | 'topic'
   | 'beforeList'
-  | 'compactionBoundary'
   | 'afterMessages'
   | 'messageHead'
+  | 'messageGroupMarker'
   | 'messageTail'
   | 'activeTurnStatus'
   | 'isInitialLoading'
@@ -142,9 +142,9 @@ export const MessageListProvider = ({
     () => ({
       topic: state.topic,
       beforeList: state.beforeList,
-      compactionBoundary: state.compactionBoundary,
       afterMessages: state.afterMessages,
       messageHead: state.messageHead,
+      messageGroupMarker: state.messageGroupMarker,
       messageTail: state.messageTail,
       activeTurnStatus: state.activeTurnStatus,
       isInitialLoading: state.isInitialLoading,
@@ -161,9 +161,9 @@ export const MessageListProvider = ({
     [
       state.topic,
       state.beforeList,
-      state.compactionBoundary,
       state.afterMessages,
       state.messageHead,
+      state.messageGroupMarker,
       state.messageTail,
       state.activeTurnStatus,
       state.isInitialLoading,

@@ -7,8 +7,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 vi.unmock('@cherrystudio/ui')
 
 import { exportService } from '@renderer/services/ExportService'
-import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
-import type { CherryUIMessage } from '@shared/data/types/message'
 
 import type { MessageVirtualListHandle } from '../list/MessageVirtualList'
 import MessageList from '../MessageList'
@@ -20,7 +18,6 @@ import {
   type MessageListProviderValue,
   type MessageListRuntime
 } from '../types'
-import { toMessageListItem } from '../utils/messageListItem'
 
 const scrollToBottom = vi.fn()
 const scrollToTop = vi.fn()
@@ -414,62 +411,44 @@ const readBlobText = (blob: Blob) =>
   })
 
 describe('MessageList', () => {
-  it('updates and removes the summary barrier when persisted compaction changes', async () => {
-    const user = userEvent.setup()
+  it('updates and removes the timeline marker without remounting the anchored message', () => {
     const message = createMessage('m1', 'assistant')
-    const tree = (summary?: string) => (
+    const tree = (text?: string) => (
       <MessageListProvider
-        value={createValue([message], { compactionBoundary: summary ? { afterMessageId: 'm1', summary } : undefined })}>
+        value={createValue([message], {
+          messageGroupMarker: text ? { messageId: 'm1', placement: 'after', content: <span>{text}</span> } : undefined
+        })}>
         <MessageList />
       </MessageListProvider>
     )
-    const mounted = render(tree('Durable summary'))
-    await user.click(screen.getByRole('button', { name: 'View summary' }))
-    expect(await screen.findByRole('region', { name: 'Context summary' })).toHaveTextContent('Durable summary')
-    await user.keyboard('{Escape}')
+    const mounted = render(tree('Earlier marker'))
+    const messageNode = screen.getByTestId('message-node-m1')
+    expect(
+      messageNode.compareDocumentPosition(screen.getByText('Earlier marker')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    mounted.rerender(tree('Revised marker'))
+    expect(screen.getByText('Revised marker')).toBeInTheDocument()
+    expect(screen.queryByText('Earlier marker')).not.toBeInTheDocument()
     mounted.rerender(tree())
-    expect(screen.queryByRole('button', { name: 'View summary' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Revised marker')).not.toBeInTheDocument()
+    expect(screen.getByTestId('message-node-m1')).toBe(messageNode)
   })
 
-  it.each([false, true])(
-    'keeps a hidden-prefix summary before retained replies, with clear-context=%s',
-    async (withClear) => {
-      const user = userEvent.setup()
-      const hidden: CherryUIMessage = {
-        id: 'hidden',
-        role: 'user',
-        parts: [{ type: 'text', text: 'hidden input' }],
-        metadata: {
-          hiddenInChat: true,
-          compactionSummary: 'Hidden input summary',
-          isActiveBranch: true
-        }
-      }
-      const retained: CherryUIMessage = {
-        id: 'retained',
-        role: 'assistant',
-        parts: [{ type: 'text', text: 'retained answer' }],
-        metadata: { status: 'success', isActiveBranch: true }
-      }
-      const clear: CherryUIMessage = { id: 'clear', role: 'user', parts: [{ type: 'data-clear', data: {} }] }
-      const projected = projectVisibleCompactionBoundary([...(withClear ? [clear] : []), hidden, retained])
-      render(
-        <MessageListProvider
-          value={createValue(
-            projected.messages.map((m) => toMessageListItem(m, { topicId: 'topic-1' })),
-            { compactionBoundary: projected.boundary }
-          )}>
-          <MessageList />
-        </MessageListProvider>
-      )
-      const barrier = screen.getByText('Earlier context compacted')
-      const reply = screen.getByTestId('message-node-retained')
-      expect(barrier.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(screen.queryByText('hidden input')).not.toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'View summary' }))
-      expect(await screen.findByRole('region', { name: 'Context summary' })).toHaveTextContent('Hidden input summary')
-    }
-  )
+  it('puts an anchored marker inside the scroll area before its message group', () => {
+    render(
+      <MessageListProvider
+        value={createValue([createMessage('retained', 'assistant')], {
+          messageGroupMarker: { messageId: 'retained', placement: 'before', content: <div>Leading marker</div> }
+        })}>
+        <MessageList />
+      </MessageListProvider>
+    )
+    const scroller = within(screen.getByTestId('virtual-list'))
+    const marker = scroller.getByText('Leading marker')
+    expect(
+      marker.compareDocumentPosition(scroller.getByTestId('message-node-retained')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
 
   it('keeps transient content in the same scroller, including an empty conversation', () => {
     const { rerender } = render(

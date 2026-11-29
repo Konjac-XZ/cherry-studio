@@ -5,7 +5,12 @@ import useSWR from 'swr'
 
 import { MessageEditingProvider } from '@renderer/components/chat/editing/MessageEditingContext'
 import type { TopicMessageFlowLiveState } from '@renderer/components/chat/flow'
-import type { MessageListActions, MessageListSelectAllPagination } from '@renderer/components/chat/messages/types'
+import { MessageCompactionBoundary } from '@renderer/components/chat/messages/frame/MessageCompactionBoundary'
+import type {
+  MessageListActions,
+  MessageListSelectAllPagination,
+  MessageListState
+} from '@renderer/components/chat/messages/types'
 import { ConversationGreeting } from '@renderer/components/chat/shell/ConversationGreeting'
 import ConversationStageCenter from '@renderer/components/chat/shell/ConversationStageCenter'
 import type {
@@ -234,19 +239,44 @@ const ChatContentInner: FC<InnerProps> = ({
     pageEdgeMessage.id === pageEdgeMessageId &&
     pageEdgeMessage.role !== 'root' &&
     !hasClearContextPart(pageEdgeMessage.data.parts)
-  const contextWindowSlots = useMemo(() => {
-    if (maxMessages === null || !boundary || (pageEdgeMessageId && !pageEdgeHasEarlierHistory)) return {}
-    const divider = <ContextWindowDivider limit={maxMessages} />
-    if (boundary.kind === 'after-last') return { afterMessages: divider }
-
-    // Hidden rows still count toward the request window. Place its marker on the next visible row.
+  const compactionSummary = runtime.compactionBoundary?.summary
+  const compactionAnchorId = runtime.compactionBoundary?.afterMessageId
+  const summaryMessageId = compactionAnchorId ?? runtime.messages[0]?.id
+  const windowLimit = boundary && (!pageEdgeMessageId || pageEdgeHasEarlierHistory) ? maxMessages : null
+  const windowMessageId = useMemo(() => {
+    if (windowLimit === null || boundary?.kind !== 'before') return undefined
+    // Hidden rows count toward the request window. Put the marker on the next visible row.
     const pathIndex = pathMessages.findIndex((row) => row.id === boundary.messageId)
     const visibleIds = new Set(runtime.messages.map(({ id }) => id))
-    const visibleAnchor = pathMessages.slice(pathIndex).find((row) => visibleIds.has(row.id))
-    return visibleAnchor
-      ? { messageHead: { messageId: visibleAnchor.id, content: divider } }
-      : { afterMessages: divider }
-  }, [boundary, maxMessages, pageEdgeHasEarlierHistory, pageEdgeMessageId, pathMessages, runtime.messages])
+    return pathMessages.slice(pathIndex).find((row) => visibleIds.has(row.id))?.id
+  }, [boundary, pathMessages, runtime.messages, windowLimit])
+  const timelineSlots = useMemo(() => {
+    const slots: Pick<MessageListState, 'messageHead' | 'messageGroupMarker' | 'afterMessages'> = {}
+    const shareMarker =
+      windowLimit !== null && compactionSummary && !compactionAnchorId && windowMessageId === summaryMessageId
+    if (windowLimit !== null && !shareMarker) {
+      const content = <ContextWindowDivider limit={windowLimit} />
+      if (windowMessageId) slots.messageHead = { messageId: windowMessageId, content }
+      else slots.afterMessages = content
+    }
+    if (compactionSummary) {
+      const content = (
+        <MessageCompactionBoundary
+          key={compactionSummary}
+          summary={compactionSummary}
+          contextWindowLimit={shareMarker ? windowLimit : undefined}
+        />
+      )
+      if (summaryMessageId) {
+        slots.messageGroupMarker = {
+          messageId: summaryMessageId,
+          placement: compactionAnchorId ? 'after' : 'before',
+          content
+        }
+      } else slots.afterMessages = content
+    }
+    return slots
+  }, [compactionAnchorId, compactionSummary, summaryMessageId, windowLimit, windowMessageId])
   const siblingsContextValue = useMemo(() => ({ siblingsMap, activeNodeId }), [siblingsMap, activeNodeId])
   const contextRevision = useMemo(
     () => pathMessages?.map((message) => [message.id, message.updatedAt, message.compactionSummary]),
@@ -338,7 +368,6 @@ const ChatContentInner: FC<InnerProps> = ({
         topic={topic}
         assistant={assistant}
         messages={runtime.messages}
-        compactionBoundary={runtime.compactionBoundary}
         partsByMessageId={runtime.partsByMessageId}
         streamingLayers={runtime.streamingLayers}
         onBindRuntime={runtime.bindMessageListRuntime}
@@ -350,8 +379,7 @@ const ChatContentInner: FC<InnerProps> = ({
         openCitationsPanel={onOpenCitationsPanel}
         addGeneratedImageToComposer={supportsImageInput ? addGeneratedImageToComposer : undefined}
         onStartBranchDraft={reserveBranch}
-        messageHead={contextWindowSlots.messageHead}
-        afterMessages={contextWindowSlots.afterMessages}
+        {...timelineSlots}
       />
     </div>
   )

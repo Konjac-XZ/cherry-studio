@@ -8,6 +8,7 @@ import { getI18n } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { dataApiService } from '@data/DataApiService'
+import type { MessageGroupMarker } from '@renderer/components/chat/messages/types'
 import type * as ToolApprovalOverridesModule from '@renderer/components/composer/useToolApprovalComposerOverrides'
 import type { useTopicCompletion } from '@renderer/hooks/useTopicCompletion'
 import type * as RendererIpc from '@renderer/ipc'
@@ -252,6 +253,7 @@ vi.mock('../messages/homeMessageListAdapter', () => ({
     onBindRuntime?: (runtime: unknown) => void | (() => void)
     isInitialLoading?: boolean
     messageHead?: { messageId: string; content: ReactNode }
+    messageGroupMarker?: MessageGroupMarker
     afterMessages?: ReactNode
   }) => ({
     state: {
@@ -260,6 +262,7 @@ vi.mock('../messages/homeMessageListAdapter', () => ({
       streamingLayers: params.streamingLayers,
       isInitialLoading: params.isInitialLoading,
       messageHead: params.messageHead,
+      messageGroupMarker: params.messageGroupMarker,
       afterMessages: params.afterMessages
     },
     actions: { bindRuntime: params.onBindRuntime },
@@ -274,6 +277,7 @@ vi.mock('@renderer/components/chat/messages/MessageList', () => ({
     ) : (
       <div data-testid="messages">
         {mockMessageListValue.current?.state.messageHead?.content}
+        {mockMessageListValue.current?.state.messageGroupMarker?.content}
         {mockMessageListValue.current?.state.messages.map((message: CherryUIMessage) => message.id).join(',')}
         {mockMessageListValue.current?.state.afterMessages}
       </div>
@@ -427,6 +431,52 @@ describe('ChatContent', () => {
     expect(screen.getByText(getI18n().t('chat.message.context_window_excluded', { limit: 3 }))).toBeInTheDocument()
     expect(screen.getByTestId('messages')).not.toHaveTextContent(hiddenUser.id)
     expect(mockMessageListValue.current.state.messageHead.messageId).toBe(includedReply.id)
+  })
+
+  it('shares a leading marker between hidden-prefix compaction and the same request-window boundary', () => {
+    MockUsePreferenceUtils.setPreferenceValue('chat.context_settings.max_messages', 3)
+    const hiddenUser = createUiMessage('hidden-user', 'user')
+    hiddenUser.metadata = {
+      ...hiddenUser.metadata,
+      hiddenInChat: true,
+      compactionSummary: 'Earlier hidden prompt'
+    }
+    const retainedUser = createUiMessage('retained-user', 'user')
+    const retainedReply = createUiMessage('retained-reply', 'assistant')
+    const messages = [hiddenUser, retainedUser, retainedReply]
+    mockUseTopicMessages.mockReturnValue({
+      ...mockUseTopicMessages(),
+      uiMessages: messages,
+      pathMessages: messages.map(({ id, role, parts }) => ({ id, role, data: { parts } })),
+      activeNodeId: retainedReply.id
+    })
+    const assistantContext = {
+      assistant: { id: topic.assistantId, settings: {} }
+    } as NonNullable<Parameters<typeof ChatContent>[0]['assistantContext']>
+
+    const { rerender } = render(<ChatContent topic={topic} assistantContext={assistantContext} />)
+    const i18n = getI18n()
+    const windowLabel = i18n.t('chat.message.context_window_excluded', { limit: 3 })
+    const summaryLabel = i18n.t('chat.compact.view_summary')
+    const marker = screen.getByText(i18n.t('chat.compact.boundary')).closest('[data-ui="chat.compaction.boundary"]')
+    expect(marker).toContainElement(screen.getByText(windowLabel))
+    expect(marker).toContainElement(screen.getByRole('button', { name: summaryLabel }))
+    expect(mockMessageListValue.current.state.messageGroupMarker).toMatchObject({
+      placement: 'before',
+      messageId: retainedUser.id
+    })
+
+    mockUseTopicMessages.mockReturnValue({
+      ...mockUseTopicMessages(),
+      uiMessages: [
+        { ...hiddenUser, metadata: { ...hiddenUser.metadata, compactionSummary: undefined } },
+        retainedUser,
+        retainedReply
+      ]
+    })
+    rerender(<ChatContent topic={topic} assistantContext={assistantContext} />)
+    expect(screen.queryByRole('button', { name: summaryLabel })).not.toBeInTheDocument()
+    expect(screen.getByText(windowLabel)).toBeInTheDocument()
   })
 
   it('opens a normal continuation when the active user message is hidden from the list', async () => {
@@ -1508,11 +1558,12 @@ describe('ChatContent', () => {
     })
   })
 
-  it('auto-copies the persisted formatted reply and only writes presentation cleanup on success', async () => {
+  it('auto-copies the preferred persisted reply and hides the prompt after all replies settle', async () => {
     mockAssistantSettings.current = {
       enableWebSearch: false,
       autoCopy: true,
       autoCleanupUserMessage: true,
+      mentionedModelIds: ['provider::model'],
       zhCnMarkdownSmartQuotes: true,
       zhMarkdownTextSpacing: true
     }
@@ -1530,9 +1581,14 @@ describe('ChatContent', () => {
         createdAt: '2026-01-01T00:00:01.000Z'
       }
     } as CherryUIMessage
+    const otherAssistant = {
+      ...assistant,
+      id: 'assistant-other',
+      metadata: { ...assistant.metadata, modelId: 'provider::other' }
+    } as CherryUIMessage
     const refresh = vi.fn().mockResolvedValue([])
     mockUseTopicMessages.mockReturnValue({
-      uiMessages: [user, assistant],
+      uiMessages: [user, otherAssistant, assistant],
       siblingsMap: {},
       isLoading: false,
       refresh,
@@ -1545,7 +1601,10 @@ describe('ChatContent', () => {
       regenerate: vi.fn(),
       stop: vi.fn(),
       setMessages: vi.fn(),
-      activeExecutions: [{ executionId: 'provider::model', anchorMessageId: assistant.id, attemptId: 1 }]
+      activeExecutions: [
+        { executionId: 'provider::model', anchorMessageId: assistant.id, attemptId: 1 },
+        { executionId: 'provider::other', anchorMessageId: otherAssistant.id, attemptId: 2 }
+      ]
     })
     vi.mocked(dataApiService.get).mockImplementation(async (path) => {
       if (path === `/messages/${assistant.id}`) {
@@ -1580,6 +1639,20 @@ describe('ChatContent', () => {
 
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('他说“hello 世界”。')
+      expect(mockInvalidateCache).toHaveBeenCalledWith('/topics/topic-1/tree')
+    })
+    expect(dataApiService.patch).not.toHaveBeenCalled()
+
+    act(() => {
+      finish!('provider::other', {
+        attemptId: 2,
+        message: otherAssistant,
+        isAbort: false,
+        isError: true
+      })
+    })
+
+    await waitFor(() => {
       expect(dataApiService.patch).toHaveBeenCalledWith(`/messages/${user.id}`, {
         body: {
           data: {

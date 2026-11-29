@@ -12,7 +12,13 @@ import {
   Tooltip
 } from '@cherrystudio/ui'
 
-export function MessageCompactionBoundary({ summary }: { summary: string }) {
+export function MessageCompactionBoundary({
+  summary,
+  contextWindowLimit
+}: {
+  summary: string
+  contextWindowLimit?: number
+}) {
   const { t } = useTranslation()
   return (
     <div data-ui="chat.compaction.boundary" className="my-4 flex min-w-0 items-center gap-3 text-muted-foreground">
@@ -20,6 +26,9 @@ export function MessageCompactionBoundary({ summary }: { summary: string }) {
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <Shrink size={14} className="shrink-0" aria-hidden />
         <span>{t('chat.compact.boundary')}</span>
+        {contextWindowLimit !== undefined && (
+          <span>{t('chat.message.context_window_excluded', { limit: contextWindowLimit })}</span>
+        )}
         <Dialog>
           <Tooltip content={t('chat.compact.view_summary')}>
             <DialogTrigger asChild>

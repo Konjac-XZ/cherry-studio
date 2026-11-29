@@ -28,7 +28,6 @@ import type { CherryMessagePart } from '@shared/data/types/message'
 
 import NarrowLayout from '../layout/NarrowLayout'
 import { PartsProvider, usePartsMap } from './blocks/MessagePartsContext'
-import { MessageCompactionBoundary } from './frame/MessageCompactionBoundary'
 import { MessageListInitialLoading } from './layout/MessageListLoading'
 import { MessagesContainer } from './layout/shared'
 import MessageAnchorLine from './list/MessageAnchorLine'
@@ -51,7 +50,12 @@ import {
   useMessageListUi,
   useMessageRenderConfig
 } from './MessageListProvider'
-import { CHAT_CAPTURE_BACKDROP_VARIABLE, defaultMessageRenderConfig, type MessageListItem } from './types'
+import {
+  CHAT_CAPTURE_BACKDROP_VARIABLE,
+  defaultMessageRenderConfig,
+  type MessageGroupMarker,
+  type MessageListItem
+} from './types'
 import { dispatchLocateMessage } from './utils/dispatchLocateMessage'
 import { getLatestAssistantGroupKey, getMessageGroupKey, withHistoricalProcessGroups } from './utils/messageGroupKey'
 import { shouldUseWideLayoutForMessageGroup } from './utils/messageGroupLayout'
@@ -71,7 +75,6 @@ const RAIL_GUTTER_START_PX = 700
 /** Width range over which the gutter and rail hit strip grow smoothly. */
 const RAIL_GUTTER_FADE_PX = 120
 const AFTER_MESSAGES = { key: 'after-messages' } as const
-const LEADING_COMPACTION = { key: 'leading-compaction' } as const
 const EMPTY_LIVE_MESSAGE_IDS: readonly string[] = []
 const EMPTY_PARTS_BY_MESSAGE_ID: Record<string, CherryMessagePart[]> = {}
 
@@ -120,7 +123,7 @@ type MessageGroupLayerProps = ComponentProps<typeof MessageGroup> & {
   isLive: boolean
   narrowMode: boolean
   railGutterPx: number
-  compactionSummary?: string | null
+  marker?: MessageGroupMarker
   sidePaddingPx: number
   messageEndInsetPx: number
   messageHead?: ReactNode
@@ -136,7 +139,7 @@ function MessageGroupLayer({
   messageHead,
   messages,
   partsByMessageId,
-  compactionSummary,
+  marker,
   ...messageGroupProps
 }: MessageGroupLayerProps) {
   void isLive
@@ -152,8 +155,9 @@ function MessageGroupLayer({
           paddingRight: sidePaddingPx + messageEndInsetPx + railGutterPx
         }}>
         {messageHead}
+        {marker?.placement === 'before' ? marker.content : null}
         <MessageGroup key={groupKey} {...messageGroupProps} messages={messages} partsByMessageId={partsByMessageId} />
-        {compactionSummary ? <MessageCompactionBoundary key={compactionSummary} summary={compactionSummary} /> : null}
+        {marker?.placement === 'after' ? marker.content : null}
       </NarrowLayout>
     </PartsProvider>
   )
@@ -194,7 +198,7 @@ const MessageLayer = memo(MessageGroupLayer, (previous, next) => {
     previous.isLatestAssistantGroup === next.isLatestAssistantGroup &&
     previous.directAssistantModelsByUserId === next.directAssistantModelsByUserId &&
     previous.messageTail === next.messageTail &&
-    previous.compactionSummary === next.compactionSummary &&
+    previous.marker === next.marker &&
     previous.messageHead === next.messageHead
   )
 })
@@ -222,8 +226,8 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
     beforeList,
     afterMessages,
     messageHead,
+    messageGroupMarker,
     messageTail,
-    compactionBoundary,
     hasOlder = false,
     messageNavigation
   } = data
@@ -254,7 +258,6 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
   const [topicImageCaptureActions, setTopicImageCaptureActions] = useState<PendingTopicImageRuntimeAction[]>([])
   const topicImageCaptureActionsRef = useRef<PendingTopicImageRuntimeAction[]>([])
 
-  const hasLeadingCompaction = Boolean(compactionBoundary && !compactionBoundary.afterMessageId)
   const previousGroups = useRef<ReturnType<typeof stableGroupedMessages>>(undefined)
   const { entries: groupedMessages, indexByKey } = useMemo(() => {
     const groups = stableGroupedMessages(messages, previousGroups.current)
@@ -262,15 +265,8 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
     return groups
   }, [messages])
   const listItems = useMemo(
-    () =>
-      hasLeadingCompaction || afterMessages
-        ? [
-            ...(hasLeadingCompaction ? [LEADING_COMPACTION] : []),
-            ...groupedMessages,
-            ...(afterMessages ? [AFTER_MESSAGES] : [])
-          ]
-        : groupedMessages,
-    [afterMessages, groupedMessages, hasLeadingCompaction]
+    () => (afterMessages ? [...groupedMessages, AFTER_MESSAGES] : groupedMessages),
+    [afterMessages, groupedMessages]
   )
   const leasedGroupKeys = useMemo(() => {
     if (leasedMessageIds.length === 0) return []
@@ -885,19 +881,11 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
                       paddingLeft: sidePaddingPx + railGutterPx,
                       paddingRight: sidePaddingPx + messageEndInsetPx + railGutterPx
                     }}>
-                    {item.key === LEADING_COMPACTION.key && compactionBoundary ? (
-                      <MessageCompactionBoundary
-                        key={compactionBoundary.summary}
-                        summary={compactionBoundary.summary}
-                      />
-                    ) : (
-                      afterMessages
-                    )}
+                    {afterMessages}
                   </NarrowLayout>
                 )
               }
               const [key, groupMessages] = item
-              const groupIndex = index - Number(hasLeadingCompaction)
               const groupMessageTail =
                 messageTail && groupMessages.some((message) => message.id === messageTail.messageId)
                   ? messageTail
@@ -908,7 +896,7 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
                   : undefined
               const props: MessageGroupLayerProps = {
                 groupKey: key,
-                isLive: groupIndex >= firstLiveGroupIndex,
+                isLive: index >= firstLiveGroupIndex,
                 narrowMode: messageListNarrowMode,
                 railGutterPx,
                 sidePaddingPx,
@@ -919,11 +907,12 @@ const MessageList = ({ enableSearch = false, scrollPositionKey }: MessageListPro
                 messageTail: groupMessageTail,
                 messageHead: groupMessageHead,
                 messages: groupMessages,
-                compactionSummary: groupMessages.some((message) => message.id === compactionBoundary?.afterMessageId)
-                  ? compactionBoundary?.summary
-                  : undefined,
+                marker:
+                  messageGroupMarker && groupMessages.some((message) => message.id === messageGroupMarker.messageId)
+                    ? messageGroupMarker
+                    : undefined,
                 partsByMessageId:
-                  groupIndex < firstLiveGroupIndex && streamingLayers
+                  index < firstLiveGroupIndex && streamingLayers
                     ? streamingLayers.historyPartsByMessageId
                     : partsByMessageId,
                 registerMessageElement,

@@ -1,7 +1,5 @@
-import { t } from 'i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { dataApiService } from '@data/DataApiService'
 import { useInvalidateCache } from '@data/hooks/useDataApi'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
@@ -23,30 +21,22 @@ import { useStableStringArray } from '@renderer/hooks/useStableStringArray'
 import { useTopicCompletion } from '@renderer/hooks/useTopicCompletion'
 import { useTopicSpeech } from '@renderer/hooks/useTopicSpeech'
 import { useTopicAwaitingApproval, useTopicStreamStatus } from '@renderer/hooks/useTopicStreamStatus'
-import { toast } from '@renderer/services/toast'
 import { autoReadService } from '@renderer/services/voice'
 import type { Assistant } from '@renderer/types/assistant'
 import type { ExecutionFinishEvent } from '@renderer/types/message'
-import { type Topic, TopicType } from '@renderer/types/topic'
-import { removeTrailingDoubleSpaces } from '@renderer/utils/markdown'
-import {
-  getAssistantRepliesForUser,
-  isHighestPriorityAssistantReply,
-  shouldHideOriginatingUserMessage
-} from '@renderer/utils/message/assistantReplyAutomation'
+import type { Topic } from '@renderer/types/topic'
 import { createPartsByMessageId } from '@renderer/utils/message/exportView'
 import { mergeLiveReplies, mergeMessagesById } from '@renderer/utils/message/mergeMessagesById'
 import { activeReplyIds, replyParts } from '@renderer/utils/message/messagePartRows'
 import { isRenderableConversationMessage } from '@renderer/utils/message/messageProjection'
-import { getTextFromParts, hasTranslationParts } from '@renderer/utils/message/partsHelpers'
 import { projectVisibleCompactionBoundary } from '@renderer/utils/message/visibleCompactionBoundary'
-import { translateText, UNKNOWN_LANG_CODE } from '@renderer/utils/translate'
 import type { ActiveExecution, ComposerChatTarget } from '@shared/ai/transport'
-import type { CherryMessagePart, CherryUIMessage, MessageStatus } from '@shared/data/types/message'
+import type { CherryMessagePart, CherryUIMessage } from '@shared/data/types/message'
 import type { ServiceTierSelection, UniqueModelId } from '@shared/data/types/model'
 import { hasClearContextPart, isBlankUserTurn } from '@shared/data/types/uiParts'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 
+import { useAssistantReplyAutomation } from './hooks/useAssistantReplyAutomation'
 import { type ReservedMessageSeedOptions, useChatWriteActions } from './hooks/useChatWriteActions'
 import { useToolApprovalBridge } from './hooks/useToolApprovalBridge'
 import { useTopicMessagesCache, type UseTopicMessagesCacheParams } from './hooks/useTopicMessagesCache'
@@ -134,13 +124,7 @@ export function useChatRuntimeState({
   const { status: streamStatus, isPending: isTopicStreamPending } = useTopicStreamStatus(topic.id)
   const isTopicAwaitingApproval = useTopicAwaitingApproval(topic.id)
   const messages = uiMessages
-  const messagesRef = useRef(messages)
-  messagesRef.current = messages
-  const assistantRef = useRef(assistant)
-  assistantRef.current = assistant
-  const [nativeLanguage] = usePreference('feature.translate.native_language')
-  const nativeLanguageRef = useRef(nativeLanguage)
-  nativeLanguageRef.current = nativeLanguage
+  const runReplyAutomation = useAssistantReplyAutomation({ topic, messages, settings: assistant?.settings, refresh })
   const invalidateCache = useInvalidateCache()
   const errorToastsRef = useRef<ReturnType<typeof useConversationErrorToasts> | null>(null)
   const messageListRuntimeRef = useRef<MessageListRuntime | null>(null)
@@ -162,7 +146,6 @@ export function useChatRuntimeState({
 
   const [branchLiveMessages, setBranchLiveMessages] = useState<CherryUIMessage[]>([])
   const [branchLiveExecutions, setBranchLiveExecutions] = useState<ActiveExecution[]>([])
-  const terminalStatusByMessageIdRef = useRef<Map<string, MessageStatus>>(new Map())
   const [branchLiveActiveNodeOverride, setBranchLiveActiveNodeOverride] = useState<{
     previousActiveNodeId: string | null
     activeNodeId: string
@@ -176,7 +159,6 @@ export function useChatRuntimeState({
   useEffect(() => {
     if (branchLiveResetTopicIdRef.current === topic.id) return
     branchLiveResetTopicIdRef.current = topic.id
-    terminalStatusByMessageIdRef.current.clear()
     finishedBranchExecutionKeysRef.current.clear()
     runtimeBranchLiveStatePublishedRef.current = false
     setBranchLiveMessages([])
@@ -421,10 +403,8 @@ export function useChatRuntimeState({
   ])
 
   const handleExecutionFinish = useCallback(
-    (
-      executionId: string,
-      { attemptId, message, isAbort, isError, userMessageId: executionUserId }: ExecutionFinishEvent
-    ) => {
+    (executionId: string, event: ExecutionFinishEvent) => {
+      const { attemptId, message, isAbort, isError } = event
       void autoReadService.consume({
         enabled: autoReadEnabled,
         message,
@@ -435,99 +415,9 @@ export function useChatRuntimeState({
       })
       const finishedKey = attemptId
       const treeCachePath = `/topics/${topic.id}/tree`
-      terminalStatusByMessageIdRef.current.set(message.id, isError ? 'error' : isAbort ? 'paused' : 'success')
       void (async () => {
-        let didMutateMessages = false
         try {
-          const persistedMessages = messagesRef.current
-          const persistedMessage = persistedMessages.find((candidate) => candidate.id === message.id) ?? message
-          const userMessageId = persistedMessage.metadata?.parentId ?? executionUserId
-          const siblingReplies = userMessageId
-            ? getAssistantRepliesForUser(mergeMessagesById(persistedMessages, [persistedMessage]), userMessageId)
-            : []
-          const settings = assistantRef.current?.settings
-          const assistantReplyAutomationEnabled = settings?.autoCopy || settings?.autoTranslate
-
-          if (
-            !isError &&
-            !isAbort &&
-            assistantReplyAutomationEnabled &&
-            userMessageId &&
-            isHighestPriorityAssistantReply(persistedMessage, siblingReplies, assistantRef.current?.settings)
-          ) {
-            const persisted = await dataApiService.get(`/messages/${message.id}`)
-            const parts = persisted.data.parts ?? message.parts
-            const text = removeTrailingDoubleSpaces(getTextFromParts(parts).trimStart())
-            if (text && settings?.autoCopy) {
-              try {
-                await navigator.clipboard.writeText(text)
-              } catch (error) {
-                logger.error('failed to auto-copy successful assistant reply', error as Error, {
-                  messageId: message.id
-                })
-                toast.error(t('common.copy_failed'))
-              }
-            }
-
-            const targetLanguage = nativeLanguageRef.current
-            const hasTranslation = hasTranslationParts(parts)
-            if (
-              text &&
-              settings?.autoTranslate &&
-              targetLanguage &&
-              targetLanguage !== UNKNOWN_LANG_CODE &&
-              !hasTranslation
-            ) {
-              try {
-                const translated = await translateText(text, targetLanguage)
-                const latest = await dataApiService.get(`/messages/${message.id}`)
-                const latestParts = latest.data.parts ?? []
-                if (!latestParts.some((part) => part.type === 'data-translation')) {
-                  await dataApiService.patch(`/messages/${message.id}`, {
-                    body: {
-                      data: {
-                        ...latest.data,
-                        parts: [
-                          ...latestParts,
-                          {
-                            type: 'data-translation',
-                            data: { content: translated, targetLanguage }
-                          }
-                        ]
-                      }
-                    }
-                  })
-                  didMutateMessages = true
-                }
-              } catch (error) {
-                logger.error('failed to auto-translate successful assistant reply', error as Error, {
-                  messageId: message.id,
-                  targetLanguage
-                })
-              }
-            }
-          }
-
-          if (
-            assistantRef.current?.settings.autoCleanupUserMessage &&
-            topic.type !== TopicType.Session &&
-            userMessageId &&
-            shouldHideOriginatingUserMessage(siblingReplies, terminalStatusByMessageIdRef.current)
-          ) {
-            const userMessage = await dataApiService.get(`/messages/${userMessageId}`)
-            if (!userMessage.data.presentation?.hiddenInChat) {
-              await dataApiService.patch(`/messages/${userMessageId}`, {
-                body: {
-                  data: {
-                    ...userMessage.data,
-                    presentation: { ...userMessage.data.presentation, hiddenInChat: true }
-                  }
-                }
-              })
-              didMutateMessages = true
-            }
-          }
-          if (didMutateMessages) await refresh()
+          await runReplyAutomation(event)
           await invalidateCache(treeCachePath)
         } catch (err) {
           logger.warn('failed to reconcile topic branch flow after execution finish', err as Error)
@@ -558,7 +448,7 @@ export function useChatRuntimeState({
         }
       })()
     },
-    [autoReadEnabled, invalidateCache, onBranchLiveStateChange, refresh, topic.id, topic.type]
+    [autoReadEnabled, invalidateCache, onBranchLiveStateChange, runReplyAutomation, topic.id]
   )
   finishRef.current = handleExecutionFinish
 

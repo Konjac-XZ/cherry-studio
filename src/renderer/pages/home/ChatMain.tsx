@@ -9,7 +9,6 @@ import type {
   MessageStreamingLayers
 } from '@renderer/components/chat/messages/types'
 import type { Assistant } from '@renderer/types/assistant'
-import type { ChatCompactionBoundary } from '@renderer/types/message'
 import type { Topic } from '@renderer/types/topic'
 import type { MessagePartRows } from '@renderer/utils/message/messagePartRows'
 import type { CherryUIMessage } from '@shared/data/types/message'
@@ -20,7 +19,6 @@ interface ChatMainProps {
   topic: Topic
   assistant?: Assistant
   messages: CherryUIMessage[]
-  compactionBoundary?: ChatCompactionBoundary
   partsByMessageId: MessagePartRows
   streamingLayers: MessageStreamingLayers
   onBindRuntime: NonNullable<MessageListActions['bindRuntime']>
@@ -33,6 +31,7 @@ interface ChatMainProps {
   addGeneratedImageToComposer?: MessageListActions['addGeneratedImageToComposer']
   onStartBranchDraft?: MessageListActions['startMessageBranch']
   messageHead?: MessageListState['messageHead']
+  messageGroupMarker?: MessageListState['messageGroupMarker']
   afterMessages?: MessageListState['afterMessages']
 }
 
@@ -40,7 +39,6 @@ const ChatMain: FC<ChatMainProps> = ({
   topic,
   assistant,
   messages,
-  compactionBoundary,
   partsByMessageId,
   streamingLayers,
   onBindRuntime,
@@ -53,13 +51,13 @@ const ChatMain: FC<ChatMainProps> = ({
   addGeneratedImageToComposer,
   onStartBranchDraft,
   messageHead,
+  messageGroupMarker,
   afterMessages
 }) => {
   const value = useHomeMessageListProviderValue({
     topic,
     assistant,
     messages,
-    compactionBoundary,
     partsByMessageId,
     streamingLayers,
     onBindRuntime,
@@ -72,6 +70,7 @@ const ChatMain: FC<ChatMainProps> = ({
     addGeneratedImageToComposer,
     onStartBranchDraft,
     messageHead,
+    messageGroupMarker,
     afterMessages
   })
   return (

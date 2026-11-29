@@ -26,6 +26,8 @@ After success, later chat requests use the durable summary followed by the retai
 
 The message stream shows an **Earlier context compacted** divider after the last summarized message on the current branch. Select its information button to open the context summary. The summary is selectable plain text with internal scrolling for long content. Automatic and manual compaction share this display; superseded summaries and summaries on sibling replies do not create extra dividers. Loading older history reveals the divider with its boundary message. When the covered prefix contains only hidden messages, the divider appears before the first retained message (after the clear-context marker, if present).
 
+If the compaction divider and the fixed recent-message window both begin before the first visible message, the same divider shows the summary action and the window limit.
+
 Choose **Restore** in the **Compact context** dialog to remove all summaries after the current branch's latest clear-context marker and use the original messages again. No retention count or model selection is required. Messages outside the current path and automatic compression settings are unchanged. Summary markers on shared ancestors are cleared for branches sharing those ancestors; the next request can compact again if it reaches the automatic threshold. Restoration also works while context management is off or a fixed message window is set. It requires the topic to have no generation or other unsettled work.
 
 ## Availability and failures

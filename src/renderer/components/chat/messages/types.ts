@@ -5,7 +5,7 @@ import type { SerializedError } from '@renderer/types/error'
 import type { FileMetadata } from '@renderer/types/file'
 import type { FileLocation } from '@renderer/types/fileLocation'
 import type { InputFilePreview } from '@renderer/types/inputFilePreview'
-import type { ChatCompactionBoundary, Citation, MessageUiState } from '@renderer/types/message'
+import type { Citation, MessageUiState } from '@renderer/types/message'
 import type { MessageExportTarget, MessageExportView } from '@renderer/types/messageExport'
 import type { McpTool } from '@renderer/types/tool'
 import type { Topic } from '@renderer/types/topic'
@@ -349,6 +349,10 @@ export interface MessageTailSlot {
   content: ReactNode
 }
 
+export interface MessageGroupMarker extends MessageTailSlot {
+  placement: 'before' | 'after'
+}
+
 export interface MessageListState {
   topic: Topic
   messages: MessageListItem[]
@@ -356,13 +360,14 @@ export interface MessageListState {
   /** When provided, streaming updates stay isolated from historical message subtrees. */
   streamingLayers?: MessageStreamingLayers
   beforeList?: ReactNode
-  compactionBoundary?: ChatCompactionBoundary
   /** Transient presentation inside the scroller, excluded from history actions and exports. */
   afterMessages?: ReactNode
   /** Optional adapter-owned content rendered after one message's body. */
   messageTail?: MessageTailSlot
   /** Optional adapter-owned content rendered above the list group that opens with this message. */
   messageHead?: MessageTailSlot
+  /** Optional adapter-owned marker rendered alongside the group containing its anchor. */
+  messageGroupMarker?: MessageGroupMarker
   /** Renders the live turn's processing status inline, replacing the default placeholder. Receives
    *  that placeholder as a fallback, so an override (e.g. an ephemeral agent api-retry line) can take
    *  over while active and fall back to the placeholder otherwise. Called only in the message that owns

@@ -46,7 +46,6 @@ import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { popup } from '@renderer/services/popup'
 import { toast } from '@renderer/services/toast'
 import type { Assistant } from '@renderer/types/assistant'
-import type { ChatCompactionBoundary } from '@renderer/types/message'
 import type { ExportMessagesToObsidian } from '@renderer/types/messageExport'
 import type { Topic } from '@renderer/types/topic'
 import { formatErrorMessageWithPrefix, isAbortError } from '@renderer/utils/error'
@@ -83,7 +82,6 @@ interface HomeMessageListParams {
   topic: Topic
   assistant?: Assistant
   messages: CherryUIMessage[]
-  compactionBoundary?: ChatCompactionBoundary
   partsByMessageId: MessagePartRows
   streamingLayers?: MessageStreamingLayers
   isInitialLoading?: boolean
@@ -97,6 +95,7 @@ interface HomeMessageListParams {
   onBindRuntime?: MessageListActions['bindRuntime']
   onStartBranchDraft?: MessageListActions['startMessageBranch']
   messageHead?: MessageListState['messageHead']
+  messageGroupMarker?: MessageListState['messageGroupMarker']
   afterMessages?: MessageListState['afterMessages']
   onComponentUpdate?(): void
   onFirstUpdate?(): void
@@ -106,7 +105,6 @@ export function useHomeMessageListProviderValue({
   topic,
   assistant,
   messages,
-  compactionBoundary,
   partsByMessageId,
   streamingLayers,
   isInitialLoading = false,
@@ -120,6 +118,7 @@ export function useHomeMessageListProviderValue({
   onBindRuntime,
   onStartBranchDraft,
   messageHead,
+  messageGroupMarker,
   afterMessages,
   onComponentUpdate,
   onFirstUpdate
@@ -830,7 +829,6 @@ export function useHomeMessageListProviderValue({
     () => ({
       topic,
       messages: messageItems,
-      compactionBoundary,
       partsByMessageId,
       streamingLayers,
       isInitialLoading,
@@ -838,6 +836,7 @@ export function useHomeMessageListProviderValue({
       hasOlder,
       messageNavigation,
       messageHead: normalInteractionsEnabled ? messageHead : undefined,
+      messageGroupMarker,
       afterMessages: normalInteractionsEnabled ? afterMessages : undefined,
       ...DEFAULT_MESSAGE_LIST_CONFIG,
       listKey: resolvedAssistantId,
@@ -869,10 +868,10 @@ export function useHomeMessageListProviderValue({
       menuConfig,
       messageUiStateCache.getMessageUiState,
       messageItems,
-      compactionBoundary,
       messageActivityStore,
       afterMessages,
       messageHead,
+      messageGroupMarker,
       messageNavigation,
       normalInteractionsEnabled,
       partsByMessageId,
