@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next'
 
 import { Button, Progress, Tooltip } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
+import { createLongUnitFormatter } from '@renderer/utils/number'
 import { cn } from '@renderer/utils/style'
+import { createDateFormatter } from '@renderer/utils/time'
 import type { OutputFor } from '@shared/ipc/types'
 
 type SubscriptionUsage = OutputFor<'ai.local_agents.subscription_usage'>
@@ -32,9 +34,9 @@ export function AgentSubscriptionUsage({ agentId, sessionId }: { agentId: string
   if (!usage || usage.status === 'unsupported') return null
 
   const percent = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 })
-  const hours = new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'hour', unitDisplay: 'long' })
-  const minutes = new Intl.NumberFormat(i18n.resolvedLanguage, { style: 'unit', unit: 'minute', unitDisplay: 'long' })
-  const resetTime = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+  const formatHours = createLongUnitFormatter(i18n.resolvedLanguage, 'hour')
+  const formatMinutes = createLongUnitFormatter(i18n.resolvedLanguage, 'minute')
+  const resetTime = createDateFormatter(i18n.resolvedLanguage, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -82,8 +84,8 @@ export function AgentSubscriptionUsage({ agentId, sessionId }: { agentId: string
                         ? durationMinutes === 7 * 24 * 60
                           ? t('settings.subscription.limit_weekly')
                           : durationMinutes % 60 === 0
-                            ? hours.format(durationMinutes / 60)
-                            : minutes.format(durationMinutes)
+                            ? formatHours(durationMinutes / 60)
+                            : formatMinutes(durationMinutes)
                         : label
                     return (
                       <li key={id} className="col-span-full grid grid-cols-subgrid items-center gap-y-1">

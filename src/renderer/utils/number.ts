@@ -22,3 +22,8 @@ export function formatCompactNumber(value: number, locale: string = i18n.resolve
 
   return normalizeChineseSpacing(getCompactFormatter(locale).format(value), locale)
 }
+
+export function createLongUnitFormatter(locale: string | undefined, unit: string): (value: number) => string {
+  const formatter = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+  return (value) => normalizeChineseSpacing(formatter.format(value), locale)
+}

@@ -10,7 +10,7 @@ import { ipcApi } from '@renderer/ipc'
 import { ImagePreviewService } from '@renderer/services/ImagePreviewService'
 import { formatFileSize } from '@renderer/utils/file'
 import { cn } from '@renderer/utils/style'
-import { getLocaleFirstDayOfWeek } from '@renderer/utils/time'
+import { createDateFormatter, getLocaleFirstDayOfWeek } from '@renderer/utils/time'
 import {
   ARTIFACT_LIST_LIMIT,
   type ArtifactEntity,
@@ -306,7 +306,7 @@ function formatTime(date: Date, group: OutputsGroup, now: Date, language: string
       : group === 'week'
         ? { weekday: 'short' }
         : { month: 'short', day: 'numeric', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }
-  return new Intl.DateTimeFormat(language, options).format(date)
+  return createDateFormatter(language, options).format(date)
 }
 
 type Sprite = { x: number; y: number; tilt: number; fill: string; cells: readonly (readonly [number, number])[] }

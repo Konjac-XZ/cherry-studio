@@ -3,7 +3,6 @@
   "library.config.agent.field.runtime.option.pi": "Fast: Pi",
   "library.config.agent.field.runtime.option_description.claude_code": "More capable — plan mode and per-tier models",
   "library.config.agent.field.runtime.option_description.pi": "Faster responses, lower overhead",
-  "library.config.dialogs.edit.prompt_tab": "Prompt",
   "library.config.prompt.label": "System prompt",
   "settings.about.diagnostics.limit": "To keep the ZIP manageable, logs and detailed records are limited to {{size}}. Newer information is kept first.",
   "settings.about.diagnostics.privacy.description": "These records may contain things you entered, file locations, request and response content, and service connection information. Cherry Studio does not redact or upload them automatically. Share the ZIP only with support, and never post it on GitHub or other public sites.",
