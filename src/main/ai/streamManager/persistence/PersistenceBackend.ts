@@ -147,6 +147,7 @@ type SavedByBackend = {
   sqlite: { messageId: string }
   'agents-db': { messageId: string; messageRevision: string; historyRevision: string }
   temp: undefined
+  translation: undefined
 }
 
 export type PersistedAssistant<K extends 'sqlite' | 'agents-db' = 'sqlite' | 'agents-db'> = SavedByBackend[K]

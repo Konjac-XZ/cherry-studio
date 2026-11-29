@@ -2681,6 +2681,7 @@ describe('Topics', () => {
     const runningDeleteButton = getTopicArchiveAction(topicRow)
     expect(runningDeleteButton).toBeDisabled()
     fireEvent.click(runningDeleteButton)
+    fireEvent(topicRow, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(topicDataMocks.deleteTopic).not.toHaveBeenCalled()
     expect(topicRow.querySelector('[data-deleting="true"]')).not.toBeInTheDocument()

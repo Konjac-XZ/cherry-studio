@@ -21,12 +21,12 @@ export interface TranslationBackendOptions {
   sourceLanguage?: TranslateLangCode
 }
 
-export class TranslationBackend implements PersistenceBackend {
+export class TranslationBackend implements PersistenceBackend<'translation'> {
   readonly kind = 'translation'
 
   constructor(private readonly opts: TranslationBackendOptions) {}
 
-  persistAssistant(input: PersistAssistantInput): void {
+  persistAssistant(input: PersistAssistantInput): undefined {
     // Discard-on-cancel: paused/error stops never touch the message row.
     if (input.status !== 'success') return
 

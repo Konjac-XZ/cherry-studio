@@ -340,8 +340,9 @@ const TopicRow = memo(function TopicRow({
 
         event.preventDefault()
         event.stopPropagation()
-        if (!canDeleteTopic || rowState.renaming || isArchiveBlocked || !deleteAction) return
-        void handleMenuAction(deleteAction)
+        if (rowState.renaming) return
+        const archiveAction = getMenuActions().find((action) => action.id === 'topic.delete')
+        if (archiveAction) void handleMenuAction(archiveAction)
       }}>
       {showLeadingSlot && <ResourceList.ItemLeadingSlot className="relative" />}
       <ResourceList.RenameField
