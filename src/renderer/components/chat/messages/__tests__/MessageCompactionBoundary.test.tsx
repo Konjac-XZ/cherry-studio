@@ -25,10 +25,11 @@ describe('compaction boundary', () => {
     const summary = '## Facts\nA long summary\n<script>alert(1)</script>'
     render(
       <I18nextProvider i18n={i18n}>
-        <MessageCompactionBoundary summary={summary} />
+        <MessageCompactionBoundary summary={summary} contextWindowLimit={3} />
       </I18nextProvider>
     )
     expect(screen.getByText('Earlier context compacted')).toBeVisible()
+    expect(screen.getByText(i18n.t('chat.message.context_window_excluded', { limit: 3 }))).toBeVisible()
     const trigger = screen.getByRole('button', { name: 'View summary' })
     await user.tab()
     expect(trigger).toHaveFocus()

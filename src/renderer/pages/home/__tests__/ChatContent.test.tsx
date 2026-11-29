@@ -277,7 +277,6 @@ vi.mock('@renderer/components/chat/messages/MessageList', () => ({
     ) : (
       <div data-testid="messages">
         {mockMessageListValue.current?.state.messageHead?.content}
-        {mockMessageListValue.current?.state.messageGroupMarker?.content}
         {mockMessageListValue.current?.state.messages.map((message: CherryUIMessage) => message.id).join(',')}
         {mockMessageListValue.current?.state.afterMessages}
       </div>
@@ -455,16 +454,16 @@ describe('ChatContent', () => {
     } as NonNullable<Parameters<typeof ChatContent>[0]['assistantContext']>
 
     const { rerender } = render(<ChatContent topic={topic} assistantContext={assistantContext} />)
-    const i18n = getI18n()
-    const windowLabel = i18n.t('chat.message.context_window_excluded', { limit: 3 })
-    const summaryLabel = i18n.t('chat.compact.view_summary')
-    const marker = screen.getByText(i18n.t('chat.compact.boundary')).closest('[data-ui="chat.compaction.boundary"]')
-    expect(marker).toContainElement(screen.getByText(windowLabel))
-    expect(marker).toContainElement(screen.getByRole('button', { name: summaryLabel }))
-    expect(mockMessageListValue.current.state.messageGroupMarker).toMatchObject({
-      placement: 'before',
-      messageId: retainedUser.id
+    const windowLabel = getI18n().t('chat.message.context_window_excluded', { limit: 3 })
+    expect(mockMessageListValue.current.state).toMatchObject({
+      messageHead: undefined,
+      messageGroupMarker: {
+        placement: 'before',
+        messageId: retainedUser.id,
+        content: { props: { summary: 'Earlier hidden prompt', contextWindowLimit: 3 } }
+      }
     })
+    expect(screen.queryByText(windowLabel)).not.toBeInTheDocument()
 
     mockUseTopicMessages.mockReturnValue({
       ...mockUseTopicMessages(),
@@ -475,7 +474,7 @@ describe('ChatContent', () => {
       ]
     })
     rerender(<ChatContent topic={topic} assistantContext={assistantContext} />)
-    expect(screen.queryByRole('button', { name: summaryLabel })).not.toBeInTheDocument()
+    expect(mockMessageListValue.current.state.messageGroupMarker).toBeUndefined()
     expect(screen.getByText(windowLabel)).toBeInTheDocument()
   })
 
