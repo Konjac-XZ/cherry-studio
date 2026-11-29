@@ -4,6 +4,7 @@ import type * as PathModule from 'path'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type * as ForkMigrations from '@data/db/fork/migrations'
 import type * as FileUtils from '@main/utils/file'
 import {
   BACKUP_ACTIVE_WRITERS_ERROR_CODE,
@@ -183,7 +184,7 @@ vi.mock('@main/data/db/restore/appliedChain', () => ({
 }))
 
 vi.mock('@data/db/fork/migrations', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@data/db/fork/migrations')>()),
+  ...(await importOriginal<typeof ForkMigrations>()),
   readAppliedForkChain: mockReadAppliedForkChain
 }))
 
