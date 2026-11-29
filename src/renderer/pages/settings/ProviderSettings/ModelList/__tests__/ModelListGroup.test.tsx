@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { toast } from '@renderer/services/toast'
@@ -148,6 +149,27 @@ describe('ModelListGroup', () => {
 
     expect(onToggleOpen).not.toHaveBeenCalled()
     expect(onDeleteModels).toHaveBeenCalledWith(models)
+  })
+
+  it('keeps the group open when the reorder handle is clicked or activated by keyboard', async () => {
+    const user = userEvent.setup()
+    const onToggleOpen = vi.fn()
+
+    render(
+      <ModelListGroup
+        groupName="chat"
+        items={models.map((model: any) => ({ model }))}
+        defaultOpen
+        pendingModelIds={new Set()}
+        onDeleteModels={vi.fn()}
+        onToggleOpen={onToggleOpen}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'richEditor.dragHandle' }))
+    await user.keyboard('{Enter}[Space]')
+
+    expect(onToggleOpen).not.toHaveBeenCalled()
   })
 
   it('logs and shows a toast when deleting a group fails', async () => {

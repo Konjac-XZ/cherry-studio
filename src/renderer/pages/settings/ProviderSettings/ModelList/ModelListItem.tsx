@@ -1,10 +1,9 @@
-import { Bolt, GripVertical, Minus } from 'lucide-react'
+import { Bolt, Minus } from 'lucide-react'
 import React, { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button, Tooltip } from '@cherrystudio/ui'
 import ModelListRow from '@renderer/components/ModelListRow'
-import { useGroupedSortableDragHandle } from '@renderer/components/VirtualList'
 import type { ModelWithStatus } from '@renderer/pages/settings/ProviderSettings/types/healthCheck'
 import { toast } from '@renderer/services/toast'
 import type { Model } from '@shared/data/types/model'
@@ -15,6 +14,7 @@ import ModelTagsWithLabel from '../components/ModelTagsWithLabel'
 import { modelListClasses } from '../primitives/ProviderSettingsPrimitives'
 import { getModelOperationErrorMessage } from './errorMessage'
 import ModelCheckStatus from './ModelCheckStatus'
+import ModelListDragHandle from './ModelListDragHandle'
 
 interface ModelListItemProps {
   ref?: React.RefObject<HTMLDivElement>
@@ -46,7 +46,6 @@ const ModelListItem: React.FC<ModelListItemProps> = ({
   onDelete
 }) => {
   const { t } = useTranslation()
-  const dragHandleRef = useGroupedSortableDragHandle()
   const deleteTooltip = isDefaultModel
     ? t('settings.models.manage.default_model_cannot_remove')
     : t('settings.models.manage.remove_model')
@@ -68,19 +67,7 @@ const ModelListItem: React.FC<ModelListItemProps> = ({
   }, [model, onDelete, t])
 
   return (
-    <ModelListRow
-      ref={ref}
-      model={model}
-      leading={
-        <button
-          ref={dragHandleRef}
-          type="button"
-          aria-label={t('richEditor.dragHandle')}
-          disabled={reorderDisabled}
-          className="flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground disabled:cursor-default disabled:opacity-30">
-          <GripVertical aria-hidden className="size-3.5" />
-        </button>
-      }>
+    <ModelListRow ref={ref} model={model} leading={<ModelListDragHandle disabled={reorderDisabled} />}>
       <div className={modelListClasses.rowActionsCluster}>
         <div className={modelListClasses.rowCapabilityStrip}>
           <div className={modelListClasses.rowCapabilityTagCluster}>

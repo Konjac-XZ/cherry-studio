@@ -1,4 +1,4 @@
-import { ChevronRight, GripVertical, Minus, Pencil } from 'lucide-react'
+import { ChevronRight, Minus, Pencil } from 'lucide-react'
 import React, { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -12,7 +12,6 @@ import {
   Tooltip
 } from '@cherrystudio/ui'
 import { loggerService } from '@logger'
-import { useGroupedSortableDragHandle } from '@renderer/components/VirtualList'
 import { toast } from '@renderer/services/toast'
 import { cn } from '@renderer/utils/style'
 import type { Model, UniqueModelId } from '@shared/data/types/model'
@@ -20,6 +19,7 @@ import type { Model, UniqueModelId } from '@shared/data/types/model'
 import { modelListClasses } from '../primitives/ProviderSettingsPrimitives'
 import { getModelOperationErrorMessage } from './errorMessage'
 import { getModelGroupLabel } from './grouping'
+import ModelListDragHandle from './ModelListDragHandle'
 import type { ModelListGroupItem } from './useProviderModelList'
 
 const logger = loggerService.withContext('ModelListGroup')
@@ -56,7 +56,6 @@ const ModelListGroup: React.FC<ModelListGroupProps> = ({
   onToggleOpen
 }) => {
   const { t } = useTranslation()
-  const dragHandleRef = useGroupedSortableDragHandle()
   const groupLabel = getModelGroupLabel(groupName, t)
   const groupModels = useMemo(() => items.map(({ model }) => model), [items])
   const deletableGroupModels = useMemo(
@@ -116,15 +115,7 @@ const ModelListGroup: React.FC<ModelListGroupProps> = ({
             onClick={toggleOpen}
             onKeyDown={handleGroupHeaderKeyDown}>
             <div className="flex min-w-0 flex-1 items-center gap-1">
-              <button
-                ref={dragHandleRef}
-                type="button"
-                aria-label={t('richEditor.dragHandle')}
-                disabled={reorderDisabled}
-                className="flex size-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground disabled:cursor-default disabled:opacity-30"
-                onClick={(event) => event.stopPropagation()}>
-                <GripVertical aria-hidden className="size-3.5" />
-              </button>
+              <ModelListDragHandle disabled={reorderDisabled} />
               <div className={modelListClasses.groupToggleButton}>
                 <ChevronRight
                   className={cn(modelListClasses.groupChevron, open && modelListClasses.groupChevronOpen)}
