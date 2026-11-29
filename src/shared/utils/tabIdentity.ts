@@ -3,18 +3,23 @@ import { canonicalizeFilePath } from '@shared/utils/file'
 
 const FILE_PREVIEW_ROUTE = '/app/file-preview'
 const MINI_APP_ROUTE_PREFIX = '/app/mini-app/'
+const TRANSLATE_ROUTE = '/app/translate'
 const SINGLETON_ROUTE_PATHS = new Set([
   '/app/code',
   '/app/files',
   '/app/knowledge',
   '/app/launchpad',
   '/app/notes',
-  '/app/release-notes'
+  '/app/release-notes',
+  TRANSLATE_ROUTE
 ])
+
+export function normalizeTabRouteUrl(url: string): string {
+  return url.replace(/^\/translate(?=[?#]|$)/, TRANSLATE_ROUTE)
+}
 
 const routeIdentity = (parsed: URL): string => {
   const { pathname, searchParams } = parsed
-  if (pathname === '/app/translate') return '/app/translate'
   if (pathname === '/app/paintings' || pathname.startsWith('/app/paintings/')) return '/app/paintings'
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return '/settings'
   if (SINGLETON_ROUTE_PATHS.has(pathname)) return pathname
@@ -42,7 +47,7 @@ const routeIdentity = (parsed: URL): string => {
 
 const normalizeUrl = (type: Tab['type'], url: string): string => {
   try {
-    const parsed = new URL(url, 'app://cherry')
+    const parsed = new URL(type === 'route' ? normalizeTabRouteUrl(url) : url, 'app://cherry')
     if (type === 'route') {
       if (
         parsed.pathname.startsWith('/app/') ||

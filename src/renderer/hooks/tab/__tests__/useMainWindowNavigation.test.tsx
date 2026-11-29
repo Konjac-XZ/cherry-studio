@@ -268,27 +268,13 @@ describe('useMainWindowNavigation', () => {
     expect(mocks.attachTab).toHaveBeenCalledTimes(1)
   })
 
-  it('opens a Translate navigation request without colliding with a repurposed tab id', () => {
-    mocks.tabs = [{ id: 'translate', type: 'route', url: '/app/chat', title: 'Home' }]
-    mocks.openTab.mockReturnValue('new-translate-tab')
-    mocks.initData = { kind: 'navigation', to: '/app/translate?paste=1&_=nonce-1', requestId: 1 }
-    render(<MainWindowNavigationHarness />)
-
-    expect(mocks.openTab).toHaveBeenCalledWith('/app/translate?paste=1&_=nonce-1')
-    expect(mocks.ipcRequest).toHaveBeenCalledWith('navigation.ack_open_route', { requestId: 1 })
-  })
-
-  it('reuses an existing Translate tab for Translate Clipboard route commands', () => {
-    mocks.tabs = [{ id: 'translate', type: 'route', url: '/app/translate', title: 'Translate' }]
+  it('acknowledges a live Translate Clipboard route without replaying the clipboard command', () => {
+    const { rerender } = render(<MainWindowNavigationHarness />)
     mocks.initData = { kind: 'navigation', to: '/translate?paste=1&_=nonce-2', requestId: 2 }
-    render(<MainWindowNavigationHarness />)
+    rerender(<MainWindowNavigationHarness />)
+    rerender(<MainWindowNavigationHarness />)
 
-    expect(mocks.openTab).not.toHaveBeenCalled()
-    expect(mocks.updateTab).toHaveBeenCalledWith('translate', {
-      url: '/app/translate?paste=1&_=nonce-2',
-      lastAccessTime: expect.any(Number)
-    })
-    expect(mocks.setActiveTab).toHaveBeenCalledWith('translate')
+    expect(mocks.openTab).toHaveBeenCalledExactlyOnceWith('/translate?paste=1&_=nonce-2')
     expect(mocks.ipcRequest).toHaveBeenCalledWith('navigation.ack_open_route', { requestId: 2 })
   })
 

@@ -22,7 +22,12 @@ import { TabLruManager } from '@renderer/services/TabLruManager'
 import { parseAppRouteUrl } from '@renderer/utils/appRouteUrl'
 import { getDefaultRouteTitle, isPageTitledRoute, isTopLevelRoute } from '@renderer/utils/routeTitle'
 import type { Tab, TabSavedState } from '@shared/data/cache/cacheValueTypes'
-import { deduplicateTabsByPage, getTabPageIdentity, isSameTabPage } from '@shared/utils/tabIdentity'
+import {
+  deduplicateTabsByPage,
+  getTabPageIdentity,
+  isSameTabPage,
+  normalizeTabRouteUrl
+} from '@shared/utils/tabIdentity'
 
 import { type PinnedTabFeedbackEpisode, pinnedTabFeedbackService } from './PinnedTabFeedbackService'
 
@@ -177,16 +182,19 @@ type InitialSession = { normalTabs: Tab[]; pinnedTabs: Tab[]; activeTabId: strin
 
 function restoreTabs(tabs: readonly Tab[], activeTabId: string): Tab[] {
   return tabs.map((tab) => {
-    if (tab.type !== 'route' || !tab.url.startsWith('/app/translate?')) {
-      return { ...tab, isDormant: tab.id !== activeTabId }
+    const restored = {
+      ...tab,
+      url: tab.type === 'route' ? normalizeTabRouteUrl(tab.url) : tab.url,
+      isDormant: tab.id !== activeTabId
     }
+    if (tab.type !== 'route' || !restored.url.startsWith('/app/translate?')) return restored
 
-    const url = new URL(tab.url, 'https://www.cherry-ai.com')
-    if (url.searchParams.get('paste') !== '1') return { ...tab, isDormant: tab.id !== activeTabId }
+    const url = new URL(restored.url, 'https://www.cherry-ai.com')
+    if (url.searchParams.get('paste') !== '1') return restored
 
     url.searchParams.delete('paste')
     url.searchParams.delete('_')
-    return { ...tab, url: `${url.pathname}${url.search}${url.hash}`, isDormant: tab.id !== activeTabId }
+    return { ...restored, url: `${url.pathname}${url.search}${url.hash}` }
   })
 }
 
@@ -618,7 +626,9 @@ export function TabsProvider({
    * Open a Tab - reuses existing tab or creates new one
    */
   const openTab = useCallback(
-    (url: string, options: OpenTabOptions = {}) => {
+    (requestedUrl: string, options: OpenTabOptions = {}) => {
+      const { title, type = 'route', id, icon, metadata, isPinned, position } = options
+      const url = type === 'route' ? normalizeTabRouteUrl(requestedUrl) : requestedUrl
       const existing = resolveTabOpen(projectedTabsRef.current, url, options)
       if (existing) {
         updateTab(existing.id, existing.updates)
@@ -626,7 +636,6 @@ export function TabsProvider({
         return existing.id
       }
 
-      const { title, type = 'route', id, icon, metadata, isPinned, position } = options
       const newTab: Tab = {
         id: id || uuid(),
         type,

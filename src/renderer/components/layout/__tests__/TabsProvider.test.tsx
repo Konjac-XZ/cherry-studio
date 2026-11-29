@@ -7,6 +7,7 @@ import type * as ReactI18next from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMessageErrorActions } from '@renderer/components/chat/messages/hooks/useMessageErrorActions'
+import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { TAB_LIMITS } from '@renderer/services/TabLruManager'
 import type * as RouteTitle from '@renderer/utils/routeTitle'
 import type { Tab } from '@shared/data/cache/cacheValueTypes'
@@ -427,6 +428,65 @@ afterEach(() => {
 })
 
 describe('TabsProvider', () => {
+  it('opens one Translate tab with the latest clipboard command when requests arrive in the same batch', () => {
+    function Wrapper({ children }: PropsWithChildren) {
+      return (
+        <TabsProvider initialDefaultTab={{ ...HOME_TAB, id: 'translate' }} includePinnedTabs={false}>
+          {children}
+        </TabsProvider>
+      )
+    }
+    const { result } = renderHook(
+      () => {
+        useMainWindowNavigation()
+        return useTabsContext()
+      },
+      { wrapper: Wrapper }
+    )
+
+    act(() => {
+      openRoute('/app/translate', { paste: '1', _: 'first' })
+      openRoute('/translate', { paste: '1', _: 'second' })
+      openRoute('/app/translate', { paste: '1', _: 'latest' })
+    })
+
+    expect(result.current.tabs.map((tab) => tab.url)).toEqual(['/app/chat', '/app/translate?paste=1&_=latest'])
+    expect(result.current.tabs.find((tab) => tab.id === 'translate')?.url).toBe('/app/chat')
+    expect(result.current.activeTab?.url).toBe('/app/translate?paste=1&_=latest')
+  })
+
+  it('keeps a reattached legacy Translate tab pinned when reopening it with a new route', () => {
+    function Wrapper({ children }: PropsWithChildren) {
+      return (
+        <TabsProvider initialDefaultTab={null} includePinnedTabs={false}>
+          {children}
+        </TabsProvider>
+      )
+    }
+    const { result } = renderHook(() => useTabsContext(), { wrapper: Wrapper })
+
+    act(() => {
+      result.current.attachTab({
+        id: 'detached-translate',
+        type: 'route',
+        url: '/translate?targetLanguage=de',
+        title: 'Translate',
+        isPinned: true
+      })
+    })
+    expect(result.current.activeTab?.url).toBe('/app/translate?targetLanguage=de')
+
+    act(() => {
+      result.current.openTab('/app/translate?paste=1&_=latest')
+    })
+    expect(result.current.tabs).toHaveLength(1)
+    expect(result.current.activeTab).toMatchObject({
+      id: 'detached-translate',
+      url: '/app/translate?paste=1&_=latest',
+      isPinned: true
+    })
+  })
+
   it('preserves the source conversation while opening and closing error recovery settings', async () => {
     const user = userEvent.setup()
 
@@ -868,7 +928,7 @@ describe('TabsProvider session restore', () => {
       {
         id: 'old-b',
         type: 'route',
-        url: '/app/translate?paste=1&_=nonce-1',
+        url: '/translate?paste=1&_=nonce-1',
         title: '',
         lastAccessTime: 2,
         isDormant: false
@@ -885,8 +945,7 @@ describe('TabsProvider session restore', () => {
     await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('old-b'))
     expect((screen.getByTestId('session-ids').textContent ?? '').split(',')).toEqual(['files', 'old-b'])
     expect(screen.getByTestId('session-tabs')).toHaveTextContent('old-b:awake')
-    expect(screen.getByTestId('session-urls')).toHaveTextContent('old-b=/app/translate')
-    expect(screen.getByTestId('session-urls')).not.toHaveTextContent('paste=1')
+    expect(screen.getByTestId('session-urls').textContent?.split(',')).toContain('old-b=/app/translate')
   })
 
   it('drops transient mini-app tabs whose in-memory descriptor disappears on restart', async () => {

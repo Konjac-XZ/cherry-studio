@@ -12,11 +12,6 @@ import { useTabs } from './useTabs'
 
 const logger = loggerService.withContext('MainWindowNavigation')
 
-function normalizeTranslateTabUrl(url: string): string | null {
-  const normalized = url === '/translate' || url.startsWith('/translate?') ? `/app${url}` : url
-  return normalized === '/app/translate' || normalized.startsWith('/app/translate?') ? normalized : null
-}
-
 function redirectLegacyCodePath(path: string): string {
   return path.replace(/^\/app\/code(?=\?|$)/, '/settings/local-agents')
 }
@@ -78,57 +73,6 @@ function useOpenSettingsRoute() {
   )
 }
 
-function useOpenTranslateRoute() {
-  const { tabs, openTab, setActiveTab, updateTab } = useTabs()
-  const translateTabIdRef = useRef<string | null>(null)
-  const pendingTranslatePathRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    const translateTab = tabs.find((tab) => tab.type === 'route' && normalizeTranslateTabUrl(tab.url))
-    if (!translateTab) {
-      translateTabIdRef.current = null
-      return
-    }
-
-    translateTabIdRef.current = translateTab.id
-    const pendingPath = pendingTranslatePathRef.current
-    if (!pendingPath) return
-
-    pendingTranslatePathRef.current = null
-    updateTab(translateTab.id, { url: pendingPath, lastAccessTime: Date.now() })
-    setActiveTab(translateTab.id)
-  }, [setActiveTab, tabs, updateTab])
-
-  return useCallback(
-    (path: string) => {
-      const targetPath = normalizeTranslateTabUrl(path)
-      if (!targetPath) return false
-
-      const translateTab = tabs.find((tab) => tab.type === 'route' && normalizeTranslateTabUrl(tab.url))
-      if (translateTab) {
-        logger.info('Applying Translate route to existing tab', { path: targetPath, tabId: translateTab.id })
-        updateTab(translateTab.id, { url: targetPath, lastAccessTime: Date.now() })
-        setActiveTab(translateTab.id)
-        return true
-      }
-
-      if (translateTabIdRef.current) {
-        logger.info('Queueing Translate route while tab is opening', {
-          path: targetPath,
-          tabId: translateTabIdRef.current
-        })
-        pendingTranslatePathRef.current = targetPath
-        return true
-      }
-
-      translateTabIdRef.current = openTab(targetPath)
-      logger.info('Opened Translate route in a new tab', { path: targetPath, tabId: translateTabIdRef.current })
-      return true
-    },
-    [openTab, setActiveTab, tabs, updateTab]
-  )
-}
-
 function useMainRouteEventBridge(handleRoute: (path: string) => void) {
   useEffect(() => {
     const handleOpenMainRoute = (event: Event) => {
@@ -159,7 +103,6 @@ function useMainRouteEventBridge(handleRoute: (path: string) => void) {
  */
 export function useMainWindowNavigation() {
   const openSettingsRoute = useOpenSettingsRoute()
-  const openTranslateRoute = useOpenTranslateRoute()
   const { attachTab, openTab, tabs, updateTab, setActiveTab, activeTabId, closeTabs } = useTabs()
   useEffect(() => {
     const legacyTabs = tabs.filter((tab) => tab.type === 'route' && redirectLegacyCodePath(tab.url) !== tab.url)
@@ -196,8 +139,6 @@ export function useMainWindowNavigation() {
       logger.info('Main window route request received', { path: requestedPath })
       if (isSettingsPath(to)) {
         openSettingsRoute(to)
-      } else if (openTranslateRoute(to)) {
-        return
       } else if (to.split('?')[0] === '/app/notes') {
         const notesTab = tabs.find((tab) => tab.type === 'route' && tab.url.split('?')[0] === '/app/notes')
         const notesTabId = notesTab?.id ?? pendingNotesTabIdRef.current
@@ -211,7 +152,7 @@ export function useMainWindowNavigation() {
         openTab(to)
       }
     },
-    [openSettingsRoute, openTab, openTranslateRoute, tabs, updateTab, setActiveTab]
+    [openSettingsRoute, openTab, tabs, updateTab, setActiveTab]
   )
 
   useEffect(() => {
