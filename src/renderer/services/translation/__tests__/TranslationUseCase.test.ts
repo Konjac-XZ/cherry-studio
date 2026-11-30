@@ -103,6 +103,36 @@ describe('TranslationUseCase', () => {
     })
   })
 
+  it('keeps temporary-prompt translations out of ordinary history reuse', async () => {
+    const ordinary = history()
+    let savedHistory = ordinary
+    const adapter = ports({
+      findBySourceText: vi.fn(async () => [savedHistory]),
+      findCached: vi.fn(async (cacheKey) => (cacheKey === savedHistory.cacheKey ? savedHistory : undefined))
+    })
+
+    const prepared = await prepareTranslation({ ...command, usesTemporaryPrompt: true }, adapter)
+    expect(prepared).toMatchObject({ status: 'ready' })
+    if (prepared.status !== 'ready') throw new Error('Expected a new translation')
+
+    const preparedPolish = await prepareTranslation(
+      { ...command, mode: 'polish_then_translate', usesTemporaryPrompt: true },
+      adapter
+    )
+    if (preparedPolish.status !== 'ready') throw new Error('Expected a new polished translation')
+
+    for (const temporaryTranslation of [prepared, preparedPolish]) {
+      savedHistory = history({ cacheKey: temporaryTranslation.value.cacheKey, targetText: 'Temporary result' })
+      await expect(prepareTranslation(command, adapter)).resolves.toMatchObject({ status: 'ready' })
+    }
+
+    savedHistory = ordinary
+    await expect(prepareTranslation(command, adapter)).resolves.toMatchObject({
+      status: 'cache_hit',
+      history: ordinary
+    })
+  })
+
   it('restores compatible language decisions from history before detection', async () => {
     const compatible = history()
     const adapter = ports({ findBySourceText: vi.fn(async () => [compatible]) })

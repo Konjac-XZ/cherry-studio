@@ -383,6 +383,7 @@ describe('TranslateSettings', () => {
   const setScrollSync = vi.fn().mockResolvedValue(undefined)
   const setBidirectionalEnabled = vi.fn().mockResolvedValue(undefined)
   const setModelPrompt = vi.fn().mockResolvedValue(undefined)
+  const setTemporaryPrompt = vi.fn().mockResolvedValue(undefined)
   const setNativeToOtherModel = vi.fn().mockResolvedValue(undefined)
   const setNativeFollowsGlobal = vi.fn().mockResolvedValue(undefined)
   const fallbackSetter = vi.fn().mockResolvedValue(undefined)
@@ -403,6 +404,7 @@ describe('TranslateSettings', () => {
     setScrollSync.mockReset()
     setBidirectionalEnabled.mockReset()
     setModelPrompt.mockReset()
+    setTemporaryPrompt.mockReset()
     setNativeToOtherModel.mockReset()
     setNativeFollowsGlobal.mockReset()
     fallbackSetter.mockReset()
@@ -418,6 +420,7 @@ describe('TranslateSettings', () => {
       ['feature.translate.page.scroll_sync', setScrollSync],
       ['feature.translate.page.bidirectional_enabled', setBidirectionalEnabled],
       ['feature.translate.model_prompt', setModelPrompt],
+      ['feature.translate.prompt.temporary', setTemporaryPrompt],
       ['feature.translate.model.native_to_other_id', setNativeToOtherModel],
       ['feature.translate.model.native_to_other_follows_global', setNativeFollowsGlobal]
     ])
@@ -521,6 +524,19 @@ describe('TranslateSettings', () => {
     expect(screen.getByTestId('dialog-content')).toBe(dialogContent)
     expect(screen.getByRole('heading', { name: 'translate.settings.title' })).toBeInTheDocument()
     expect(screen.queryByText('translate.settings.group_json_view')).toBeNull()
+  })
+
+  it('saves a temporary prompt when leaving advanced settings immediately after an edit', async () => {
+    const user = userEvent.setup()
+    render(<TranslateSettings visible onClose={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+
+    const temporaryPrompt = screen.getByRole('textbox', { name: 'translate.settings.prompt.temporary' })
+    await user.click(temporaryPrompt)
+    await user.paste('Preserve all product names.')
+    await user.click(screen.getByRole('button', { name: 'common.back' }))
+
+    expect(setTemporaryPrompt).toHaveBeenCalledWith('Preserve all product names.')
   })
 
   it.each(['before', 'after'] as const)(

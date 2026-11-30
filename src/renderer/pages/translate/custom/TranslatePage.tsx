@@ -187,7 +187,8 @@ const TranslatePageContent: FC = () => {
     otherToNativeFollowsGlobal: 'feature.translate.model.other_to_native_follows_global',
     nativeToOtherPrompt: 'feature.translate.prompt.native_to_other',
     otherToNativePrompt: 'feature.translate.prompt.other_to_native',
-    polishPrompt: 'feature.translate.prompt.polish'
+    polishPrompt: 'feature.translate.prompt.polish',
+    temporaryPrompt: 'feature.translate.prompt.temporary'
   })
 
   const [translateInput, setTranslateInput] = useCache('translate.input')
@@ -276,7 +277,8 @@ const TranslatePageContent: FC = () => {
     otherToNativePrompt: flowSettings.otherToNativePrompt,
     polishEnabled: flowSettings.polishEnabled,
     polishPrompt: flowSettings.polishPrompt,
-    targetLanguage
+    targetLanguage,
+    temporaryPrompt: flowSettings.temporaryPrompt
   })
   const { tokenCount: outputTokenCount, wordCount: outputWordCount } = useTranslateOutputCounters(
     translateOutput,
@@ -486,7 +488,15 @@ const TranslatePageContent: FC = () => {
     sourceLanguage,
     sourceText: translateInput,
     t,
-    targetLanguage
+    targetLanguage,
+    temporaryPromptInPolish: Boolean(
+      flowSettings.temporaryPrompt && flowSettings.polishPrompt.includes('{{temporary_prompt}}')
+    ),
+    temporaryPromptInTranslation: Boolean(
+      flowSettings.temporaryPrompt &&
+      (flowSettings.nativeToOtherPrompt.includes('{{temporary_prompt}}') ||
+        flowSettings.otherToNativePrompt.includes('{{temporary_prompt}}'))
+    )
   })
 
   const {

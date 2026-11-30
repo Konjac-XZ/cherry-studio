@@ -31,6 +31,7 @@ import {
   PopoverTrigger,
   SegmentedControl,
   Switch,
+  Textarea,
   Tooltip
 } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
@@ -1306,29 +1307,34 @@ const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
             </button>
           )
         }>
-        <textarea
+        <PromptTextarea
+          label={t('translate.settings.prompt.native_to_other')}
           value={local}
-          aria-label={t('translate.settings.prompt.native_to_other')}
-          onChange={(e) => schedulePersist(e.target.value)}
-          className="min-h-30 w-full resize-y rounded-md border border-border-subtle bg-muted/40 p-3 text-muted-foreground text-sm leading-relaxed outline-none transition-colors focus:border-ring"
+          onChange={schedulePersist}
         />
       </PageSidePanelSection>
       <AdditionalPromptField
         preferenceKey="feature.translate.prompt.polish"
         titleKey="translate.settings.prompt.polish"
         defaultValue={POLISH_PROMPT}
-        className="lg:col-span-2"
+      />
+      <AdditionalPromptField
+        preferenceKey="feature.translate.prompt.temporary"
+        titleKey="translate.settings.prompt.temporary"
+        defaultValue=""
       />
     </div>
   )
 }
 
 const AdditionalPromptField: FC<{
-  preferenceKey: 'feature.translate.prompt.other_to_native' | 'feature.translate.prompt.polish'
+  preferenceKey:
+    | 'feature.translate.prompt.other_to_native'
+    | 'feature.translate.prompt.polish'
+    | 'feature.translate.prompt.temporary'
   titleKey: string
   defaultValue: string
-  className?: string
-}> = ({ preferenceKey, titleKey, defaultValue, className }) => {
+}> = ({ preferenceKey, titleKey, defaultValue }) => {
   const { t } = useTranslation()
   const [persisted, setPersisted] = usePreference(preferenceKey)
   const [local, setLocal] = useState(persisted)
@@ -1361,7 +1367,6 @@ const AdditionalPromptField: FC<{
 
   return (
     <PageSidePanelSection
-      className={className}
       title={t(titleKey)}
       actions={
         local !== defaultValue && (
@@ -1370,13 +1375,68 @@ const AdditionalPromptField: FC<{
           </button>
         )
       }>
-      <textarea
-        value={local}
-        aria-label={t(titleKey)}
-        onChange={(event) => schedule(event.target.value)}
-        className="min-h-30 w-full resize-y rounded-md border border-border-subtle bg-muted/40 p-3 text-muted-foreground text-sm leading-relaxed outline-none transition-colors focus:border-ring"
-      />
+      <PromptTextarea label={t(titleKey)} value={local} onChange={schedule} />
     </PageSidePanelSection>
+  )
+}
+
+const PromptTextarea: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
+  label,
+  value,
+  onChange
+}) => {
+  const { t } = useTranslation()
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const inputId = useId()
+  const dragRef = useRef<{ startY: number; height: number } | null>(null)
+
+  const fitHeight = () => {
+    const input = inputRef.current
+    if (!input) return
+    input.style.height = ''
+    input.style.fieldSizing = 'content'
+    const height = input.getBoundingClientRect().height
+    input.style.fieldSizing = ''
+    input.style.height = `${height}px`
+  }
+
+  return (
+    <div className="relative">
+      <Textarea.Input
+        ref={inputRef}
+        id={inputId}
+        value={value}
+        aria-label={label}
+        onValueChange={onChange}
+        className="field-sizing-fixed min-h-30 resize-none border-border-subtle bg-muted/40 p-3 text-muted-foreground text-sm leading-relaxed transition-colors focus:border-ring"
+      />
+      <button
+        type="button"
+        aria-controls={inputId}
+        aria-label={t('translate.settings.prompt.fit_height', { label })}
+        className="absolute inset-x-1 bottom-0 flex h-2 touch-none cursor-ns-resize items-center justify-center rounded-sm text-border-strong outline-none hover:text-muted-foreground focus-visible:text-foreground"
+        onPointerDown={(event) => {
+          const input = inputRef.current
+          if (!input || event.button !== 0 || !event.isPrimary) return
+          dragRef.current = { startY: event.clientY, height: input.getBoundingClientRect().height }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const input = inputRef.current
+          const drag = dragRef.current
+          if (!input || !drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          input.style.height = `${Math.max(0, drag.height + event.clientY - drag.startY)}px`
+        }}
+        onLostPointerCapture={() => {
+          dragRef.current = null
+        }}
+        onDoubleClick={fitHeight}
+        onClick={(event) => {
+          if (event.detail === 0) fitHeight()
+        }}>
+        <span aria-hidden className="h-0.5 w-6 rounded-full bg-current" />
+      </button>
+    </div>
   )
 }
 

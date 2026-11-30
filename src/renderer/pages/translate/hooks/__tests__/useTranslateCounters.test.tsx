@@ -24,7 +24,8 @@ describe('useTranslateCounters', () => {
         otherToNativePrompt: 'a much longer prompt with several extra words',
         polishEnabled: false,
         polishPrompt: 'polish with extra context',
-        targetLanguage: 'en-us'
+        targetLanguage: 'en-us',
+        temporaryPrompt: ''
       }
     })
     const nativeToOtherTokens = result.current.tokenCount
@@ -36,7 +37,8 @@ describe('useTranslateCounters', () => {
       otherToNativePrompt: 'a much longer prompt with several extra words',
       polishEnabled: false,
       polishPrompt: 'polish with extra context',
-      targetLanguage: 'zh-cn'
+      targetLanguage: 'zh-cn',
+      temporaryPrompt: ''
     })
     expect(result.current.tokenCount).toBeGreaterThan(nativeToOtherTokens)
 
@@ -48,9 +50,37 @@ describe('useTranslateCounters', () => {
       otherToNativePrompt: 'a much longer prompt with several extra words',
       polishEnabled: true,
       polishPrompt: 'polish with extra context',
-      targetLanguage: 'zh-cn'
+      targetLanguage: 'zh-cn',
+      temporaryPrompt: ''
     })
     expect(result.current.tokenCount).toBeGreaterThan(withoutPolish)
+  })
+
+  it('estimates tokens for temporary text only when an active prompt references it', () => {
+    const initialProps: CounterProps = {
+      input: 'hello',
+      nativeLanguage: 'zh-cn',
+      nativeToOtherPrompt: 'translate {{text}}',
+      otherToNativePrompt: 'translate {{text}}',
+      polishEnabled: false,
+      polishPrompt: 'polish {{text}} {{temporary_prompt}}',
+      targetLanguage: 'en-us',
+      temporaryPrompt: ''
+    }
+    const { result, rerender } = renderHook((props: CounterProps) => useTranslateCounters(props), { initialProps })
+    const withoutTemporaryPrompt = result.current.tokenCount
+    const temporaryPrompt = 'keep all technical details and use a clear style appropriate for formal documentation'
+
+    rerender({ ...initialProps, temporaryPrompt })
+    expect(result.current.tokenCount).toBe(withoutTemporaryPrompt)
+
+    rerender({ ...initialProps, nativeToOtherPrompt: 'translate {{text}} {{temporary_prompt}}', temporaryPrompt })
+    expect(result.current.tokenCount).toBeGreaterThan(withoutTemporaryPrompt)
+
+    rerender({ ...initialProps, polishEnabled: true })
+    const polishWithoutTemporaryPrompt = result.current.tokenCount
+    rerender({ ...initialProps, polishEnabled: true, temporaryPrompt })
+    expect(result.current.tokenCount).toBeGreaterThan(polishWithoutTemporaryPrompt)
   })
 
   it('prefers reported output tokens and falls back to estimating the translated text', () => {

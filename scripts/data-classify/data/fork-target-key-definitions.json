@@ -211,6 +211,13 @@
       "description": "Prompt used by the polish stage"
     },
     {
+      "targetKey": "feature.translate.prompt.temporary",
+      "type": "string",
+      "defaultValue": "",
+      "status": "classified",
+      "description": "Text inserted by the temporary_prompt placeholder in translation and polish prompts"
+    },
+    {
       "targetKey": "feature.translate.reasoning.polish_auto_disable",
       "type": "boolean",
       "defaultValue": true,

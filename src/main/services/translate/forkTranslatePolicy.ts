@@ -110,13 +110,14 @@ export function resolveTranslatePayload(
   const replacements: Record<string, string> = {
     '{{target_language}}': targetLanguage.value,
     '{{text}}': text,
-    '{{customized_dictionary}}': customizedDictionary
+    '{{customized_dictionary}}': customizedDictionary,
+    '{{temporary_prompt}}': preferenceService.get('feature.translate.prompt.temporary')
   }
   const content =
     operation === 'translate' && isQwenMTModel(resolved.model)
       ? text
       : prompt.replaceAll(
-          /{{target_language}}|{{text}}|{{customized_dictionary}}/g,
+          /{{target_language}}|{{text}}|{{customized_dictionary}}|{{temporary_prompt}}/g,
           (placeholder) => replacements[placeholder]
         )
 

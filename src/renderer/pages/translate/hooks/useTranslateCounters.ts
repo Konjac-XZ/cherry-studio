@@ -21,6 +21,7 @@ type Params = {
   polishEnabled: boolean
   polishPrompt: string
   targetLanguage: TranslateLangCode
+  temporaryPrompt: string
 }
 
 export const useTranslateCounters = ({
@@ -30,16 +31,19 @@ export const useTranslateCounters = ({
   otherToNativePrompt,
   polishEnabled,
   polishPrompt,
-  targetLanguage
+  targetLanguage,
+  temporaryPrompt
 }: Params) => {
   const activePrompt = nativeLanguage === targetLanguage ? otherToNativePrompt : nativeToOtherPrompt
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const includeTemporaryPrompt = (prompt: string) => prompt.replaceAll('{{temporary_prompt}}', () => temporaryPrompt)
+    const translationPrompt = includeTemporaryPrompt(activePrompt)
+    const activePolishPrompt = polishEnabled ? includeTemporaryPrompt(polishPrompt) : ''
+    return {
       wordCount: countTranslateWords(input),
-      tokenCount: estimateTokenCount(`${input}${activePrompt}${polishEnabled ? polishPrompt : ''}`)
-    }),
-    [activePrompt, input, polishEnabled, polishPrompt]
-  )
+      tokenCount: estimateTokenCount(`${input}${translationPrompt}${activePolishPrompt}`)
+    }
+  }, [activePrompt, input, polishEnabled, polishPrompt, temporaryPrompt])
 }
 
 export const useTranslateOutputCounters = (output: string, reportedOutputTokens?: number) =>

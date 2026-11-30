@@ -10,6 +10,7 @@ import { toast } from '@renderer/services/toast'
 import { translationWorkspaceService } from '@renderer/services/translation'
 import type * as TranslateUtils from '@renderer/utils/translate'
 import type * as TranslateTextModule from '@renderer/utils/translate/translateText'
+import { POLISH_PROMPT, TRANSLATE_PROMPT } from '@shared/ai/prompts'
 import type { BinaryToolSnapshot } from '@shared/types/binary'
 import type { AbsoluteFilePath } from '@shared/types/file'
 
@@ -525,6 +526,10 @@ describe('TranslatePage', () => {
       'feature.translate.page.source_language': 'auto',
       'feature.translate.page.target_language': 'zh-cn',
       'feature.translate.model_prompt': '',
+      'feature.translate.prompt.native_to_other': TRANSLATE_PROMPT,
+      'feature.translate.prompt.other_to_native': TRANSLATE_PROMPT,
+      'feature.translate.prompt.polish': POLISH_PROMPT,
+      'feature.translate.prompt.temporary': '',
       'feature.translate.page.auto_copy': false,
       'feature.translate.page.bidirectional_pair': ['en-us', 'zh-cn'],
       'feature.translate.page.scroll_sync': false,

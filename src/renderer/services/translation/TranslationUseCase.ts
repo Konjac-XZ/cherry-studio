@@ -1,3 +1,4 @@
+import { uuid } from '@renderer/utils/uuid'
 import type { TranslateLangCode } from '@shared/data/preference/preferenceTypes'
 import type { UniqueModelId } from '@shared/data/types/model'
 import type { TranslateHistory, TranslateOperation } from '@shared/data/types/translate'
@@ -18,6 +19,7 @@ export type TranslationPreparationCommand = {
   sourceLanguage: TranslateLangCode | 'auto'
   sourceText: string
   targetLanguage: TranslateLangCode
+  usesTemporaryPrompt?: boolean
 }
 
 export type TranslationPreparationPorts = {
@@ -120,7 +122,7 @@ const buildPreparedTranslation = async (
       })
 
   return {
-    cacheKey,
+    cacheKey: command.usesTemporaryPrompt ? `temporary:${uuid()}:${cacheKey}` : cacheKey,
     mode: command.mode,
     polishModelId,
     sourceLanguage,
@@ -149,7 +151,13 @@ const findCompatibleHistoryBeforeDetection = async (
   ports: TranslationPreparationPorts,
   signal?: AbortSignal
 ): Promise<{ history: TranslateHistory; value: PreparedTranslation } | undefined> => {
-  if (command.sourceLanguage !== 'auto' || command.mode !== 'translate' || command.forceRefresh) return undefined
+  if (
+    command.sourceLanguage !== 'auto' ||
+    command.mode !== 'translate' ||
+    command.forceRefresh ||
+    command.usesTemporaryPrompt
+  )
+    return undefined
 
   const histories = await ports.findBySourceText(command.sourceText)
   throwIfAborted(signal)
@@ -194,7 +202,7 @@ export const prepareTranslation = async (
   if (!target.success) return { status: target.errorType ?? 'same_language', sourceLanguage }
 
   const value = await buildPreparedTranslation(command, ports, sourceLanguage, target.language, signal)
-  if (!command.forceRefresh) {
+  if (!command.forceRefresh && !command.usesTemporaryPrompt) {
     const history = await ports.findCached(value.cacheKey)
     throwIfAborted(signal)
     if (history) return { status: 'cache_hit', history, value }

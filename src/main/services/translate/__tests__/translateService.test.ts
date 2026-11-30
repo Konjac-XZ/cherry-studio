@@ -119,12 +119,50 @@ describe('resolveTranslatePayload', () => {
       name: 'GPT-4o',
       capabilities: []
     })
-    const text = "$$E=mc^2$$ | $& | $` | $' | {{target_language}} | {{customized_dictionary}}"
+    const text = "$$E=mc^2$$ | $& | $` | $' | {{target_language}} | {{customized_dictionary}} | {{temporary_prompt}}"
     const target = { ...TARGET, value: "$$English$$ | $& | $` | $' | {{text}}" }
 
     expect(resolveTranslatePayload(text, target).content).toBe(
       `A ${target.value} B ${text} C ${target.value} D ${text}`
     )
+  })
+
+  it('inserts the temporary prompt in each configured template and omits it when empty or unreferenced', () => {
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.native_language', 'zh-cn')
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.model_id', 'openai::gpt-4o')
+    MockMainPreferenceServiceUtils.setPreferenceValue(
+      'feature.translate.prompt.native_to_other',
+      'Translate to {{target_language}}.{{temporary_prompt}} {{text}}{{temporary_prompt}}'
+    )
+    MockMainPreferenceServiceUtils.setPreferenceValue(
+      'feature.translate.prompt.other_to_native',
+      'Translate to {{target_language}}.{{temporary_prompt}} {{text}}'
+    )
+    MockMainPreferenceServiceUtils.setPreferenceValue(
+      'feature.translate.prompt.polish',
+      'Polish.{{temporary_prompt}} {{text}}'
+    )
+    getByKeyMock.mockReturnValue({
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      apiModelId: 'gpt-4o',
+      name: 'GPT-4o',
+      capabilities: []
+    })
+
+    expect(resolveTranslatePayload('hello', TARGET).content).toBe('Translate to English. hello')
+
+    const temporaryPrompt = '\nKeep $& and {{target_language}} literal.\n'
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.prompt.temporary', temporaryPrompt)
+    const nativeTarget = { ...TARGET, langCode: 'zh-cn', value: 'Chinese' } as TranslateLanguage
+    expect(resolveTranslatePayload('hello', TARGET).content).toBe(
+      `Translate to English.${temporaryPrompt} hello${temporaryPrompt}`
+    )
+    expect(resolveTranslatePayload('hello', nativeTarget).content).toBe(`Translate to Chinese.${temporaryPrompt} hello`)
+    expect(resolveTranslatePayload('hello', TARGET, 'polish').content).toBe(`Polish.${temporaryPrompt} hello`)
+
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.prompt.polish', 'Polish. {{text}}')
+    expect(resolveTranslatePayload('hello', TARGET, 'polish').content).toBe('Polish. hello')
   })
 
   it('injects target-language glossary terms only when the prompt requests the dictionary', () => {

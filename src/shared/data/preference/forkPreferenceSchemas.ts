@@ -92,6 +92,8 @@ export interface PreferenceSchemas {
     // target-key-definitions/complex/complex
     'feature.translate.prompt.polish': string
     // target-key-definitions/complex/complex
+    'feature.translate.prompt.temporary': string
+    // target-key-definitions/complex/complex
     'feature.translate.reasoning.polish_auto_disable': boolean
     // target-key-definitions/complex/complex
     'feature.translate.reasoning.translate_auto_disable': boolean
@@ -143,6 +145,7 @@ export const DefaultPreferences: PreferenceSchemas = {
     'feature.translate.prompt.native_to_other': TRANSLATE_PROMPT,
     'feature.translate.prompt.other_to_native': TRANSLATE_PROMPT,
     'feature.translate.prompt.polish': POLISH_PROMPT,
+    'feature.translate.prompt.temporary': '',
     'feature.translate.reasoning.polish_auto_disable': true,
     'feature.translate.reasoning.translate_auto_disable': true,
     'feature.translate.request.custom_parameters': [] as PreferenceTypes.TranslateCustomParameters,
@@ -162,7 +165,7 @@ export const excludedPreferenceKeys = ['shortcut.assistant.prev'] as const
 
 /**
  * 生成统计:
- * - 总配置项: 37
+ * - 总配置项: 38
  * - electronStore项: 0
  * - redux项: 0
  * - localStorage项: 0
