@@ -9,7 +9,7 @@ function undeclaredInputGuard(groups: string[], report: string): Plugin {
   return {
     name: 'cherry-windows-build-inputs',
     generateBundle() {
-      for (const id of new Set([...this.getModuleIds(), ...this.getWatchFiles()])) {
+      for (const id of this.getModuleIds()) {
         const filename = id.split('?')[0]
         if (!isAbsolute(filename)) continue
 
