@@ -5,6 +5,7 @@ const path = require('path')
 const { createBuildCache } = require('./build-win-x64-cache')
 const { compileElectron } = require('./build-win-x64-electron')
 const { prepareWorkspace, checkTypes } = require('./build-win-x64-workspace')
+const { createWindowsTestNativeCache } = require('./packaging/windows-test-native-cache')
 
 function run(stage, command, args, env, shell = process.platform === 'win32') {
   const started = performance.now()
@@ -113,20 +114,40 @@ run('Workspace and type checks', 'dotenv', ['--', 'node', 'scripts/build-win-x64
 const cache = createBuildCache(env.CHERRY_WINDOWS_BUILD_CACHE)
 compileElectron(run, env, cache.enabled ? cache : null)
 if (!fs.existsSync(require('electron'))) run('Electron runtime installation', 'install-electron', [], env)
-run(
-  'NSIS packaging',
-  'electron-builder',
-  [
-    '--win',
-    'nsis',
-    '--x64',
-    '--config.compression=store',
-    '--config.nsis.differentialPackage=false',
-    '--config.npmRebuild=false',
-    '--publish',
-    'never'
-  ],
-  env
-)
-verifyWorkspaceBetterSqlite3(env)
-verifyPackagedBetterSqlite3(env)
+function verifySqlite() {
+  verifyWorkspaceBetterSqlite3(env)
+  verifyPackagedBetterSqlite3(env)
+}
+
+function packageInstaller() {
+  run(
+    'NSIS packaging',
+    'electron-builder',
+    [
+      '--win',
+      'nsis',
+      '--x64',
+      '--config.compression=store',
+      '--config.nsis.differentialPackage=false',
+      '--config.npmRebuild=false',
+      '--publish',
+      'never'
+    ],
+    env
+  )
+  verifySqlite()
+}
+
+const nativeCache = cache.enabled && createWindowsTestNativeCache()
+if (nativeCache) {
+  const { version } = require('../package.json')
+  const installer = `dist/Cherry-Studio-${version}-win-x64-setup.exe`
+  const hit = cache.run('installer', ['.'], [installer, 'dist/win-unpacked'], packageInstaller, {
+    key: [env.ELECTRON_BUILDER_COMPRESSION_LEVEL, nativeCache.toolchain],
+    inputs: [
+      'node_modules/.modules.yaml',
+      ...['main', 'preload', 'renderer', 'utility-process', 'pi-acp'].map((target) => `out/${target}`)
+    ]
+  })
+  if (hit) verifySqlite()
+} else packageInstaller()

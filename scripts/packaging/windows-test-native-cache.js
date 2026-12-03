@@ -149,6 +149,7 @@ function createWindowsTestNativeCache() {
     }
 
     return {
+      toolchain,
       restore(component, inputs, destination) {
         try {
           const cached = fs.readFileSync(entry(component, inputs))

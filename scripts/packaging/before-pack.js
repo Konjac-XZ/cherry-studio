@@ -142,7 +142,7 @@ async function prepareNativeModulesForElectron(
   const moduleRoot = path.dirname(require.resolve('better-sqlite3/package.json', { paths: [projectRoot] }))
   const sourceBinding = path.join(moduleRoot, 'build/Release/better_sqlite3.node')
   const targetBinding = path.join(moduleRoot, `prebuilds/${platform}-${arch}.node`)
-  const cacheInputs = () => sqliteNativeInputs(moduleRoot, electronVersion)
+  const cacheInputs = () => [__filename, ...sqliteNativeInputs(moduleRoot, electronVersion)]
   if (windowsNativeCache?.restore('better-sqlite3', cacheInputs, targetBinding)) return
 
   fs.rmSync(sourceBinding, { force: true })

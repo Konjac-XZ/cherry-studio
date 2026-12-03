@@ -137,11 +137,12 @@ if ($WorkerRequest) {
         if (!$result.workspaceSQLiteABI -or !$result.packagedSQLiteABI) { throw 'SQLite ABI verification is incomplete.' }
         $result.peMachine = Read-PeMachine (Join-Path $repo 'dist\win-unpacked\Cherry Studio.exe')
         if ($result.peMachine -ne '0x8664') { throw 'Packaged Electron is not x64.' }
-        $installers = @(Get-ChildItem -LiteralPath (Join-Path $repo 'dist') -Filter '*win-x64-setup.exe' -File |
-            Where-Object LastWriteTimeUtc -ge $buildStart)
-        if ($installers.Count -ne 1) { throw 'Expected exactly one fresh x64 installer.' }
-        $result.installer = Join-Path $runDirectory $installers[0].Name
-        Copy-Item -LiteralPath $installers[0].FullName -Destination $result.installer
+        $result.installerCacheHit = [bool](Select-String -LiteralPath $buildLog -SimpleMatch '[build-cache] installer: hit')
+        $installerName = "Cherry-Studio-$($package.version)-win-x64-setup.exe"
+        $installer = Get-Item -LiteralPath (Join-Path $repo "dist\$installerName")
+        if (!$result.installerCacheHit -and $installer.LastWriteTimeUtc -lt $buildStart) { throw 'Expected a fresh x64 installer.' }
+        $result.installer = Join-Path $runDirectory $installer.Name
+        Copy-Item -LiteralPath $installer.FullName -Destination $result.installer
         $result.installerBytes = (Get-Item -LiteralPath $result.installer).Length
         $result.installerSHA256 = (Get-FileHash -LiteralPath $result.installer -Algorithm SHA256).Hash
         $result.authenticode = (Get-AuthenticodeSignature -LiteralPath $result.installer).Status.ToString()

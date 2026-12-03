@@ -12,6 +12,19 @@ function digest(value) {
   return createHash('sha256').update(value).digest('hex')
 }
 
+function digestFile(file, size) {
+  if (size < 16 * 1024 * 1024) return digest(fs.readFileSync(file))
+  const hash = createHash('sha256')
+  const buffer = Buffer.allocUnsafe(1024 * 1024)
+  const fd = fs.openSync(file, 'r')
+  try {
+    for (let bytes; (bytes = fs.readSync(fd, buffer, 0, buffer.length, null));) hash.update(buffer.subarray(0, bytes))
+  } finally {
+    fs.closeSync(fd)
+  }
+  return hash.digest('hex')
+}
+
 function inScope(file, directory) {
   return directory === '.' || file === directory || file.startsWith(directory + '/')
 }
@@ -84,7 +97,7 @@ function createBuildCache(directory, root = process.cwd()) {
       if (stat.isDirectory()) {
         result.push([relative, 'directory'])
         for (const child of fs.readdirSync(absolute).sort()) walk(path.posix.join(relative, child), excluded)
-      } else if (stat.isFile()) result.push([relative, digest(fs.readFileSync(absolute))])
+      } else if (stat.isFile()) result.push([relative, digestFile(absolute, stat.size)])
       else throw new Error(`Unsupported cache output: ${relative}`)
     }
     for (const output of outputs) {
@@ -94,19 +107,31 @@ function createBuildCache(directory, root = process.cwd()) {
     return digest(JSON.stringify(result))
   }
 
+  const sourceKeys = new Map()
+
   return {
     enabled: true,
-    run(name, groups, outputs, action) {
-      const inputs = tree.filter(
-        ([file]) => !scopedRoots.some((scope) => inScope(file, scope)) || groups.some((scope) => inScope(file, scope))
-      )
-      const key = digest(JSON.stringify([environment, inputs, outputs]))
+    run(name, groups, outputs, action, { key: variant, inputs: generated = [] } = {}) {
+      const groupKey = JSON.stringify(groups)
+      if (!sourceKeys.has(groupKey)) {
+        const inputs = tree.filter(
+          ([file]) => !scopedRoots.some((scope) => inScope(file, scope)) || groups.some((scope) => inScope(file, scope))
+        )
+        sourceKeys.set(groupKey, digest(JSON.stringify(inputs)))
+      }
+      let key
+      try {
+        key = digest(JSON.stringify([environment, sourceKeys.get(groupKey), outputs, variant, inventory(generated)]))
+      } catch {
+        console.log(`[build-cache] ${name}: bypassed because a generated input could not be verified`)
+        return action()
+      }
       const manifest = path.join(directory, `${name}.json`)
       try {
         const saved = JSON.parse(fs.readFileSync(manifest, 'utf8'))
         if (saved.key === key && saved.outputs === inventory(outputs)) {
           console.log(`[build-cache] ${name}: hit`)
-          return
+          return true
         }
       } catch {
         // Missing, invalid or unreadable output is a cache miss.
