@@ -69,7 +69,7 @@ const WESTERN_PATTERN = /[\p{Script=Latin}0-9]/u
 const SEMANTIC_CHARACTER = new RegExp(`${CJK_PATTERN.source}|${WESTERN_PATTERN.source}`, 'u')
 const SEMANTIC_CHARACTERS = new RegExp(SEMANTIC_CHARACTER.source, 'gu')
 const CJK_BOUNDARY = String.raw`${CJK_PATTERN.source}\p{M}*`
-const WESTERN_BOUNDARY = String.raw`${WESTERN_PATTERN.source}\p{M}*`
+const WESTERN_BOUNDARY = String.raw`(?:${WESTERN_PATTERN.source}\p{M}*|[0-9]%)`
 const SPACING_BOUNDARY = new RegExp(
   `(?=(?:\\*\\*)?${WESTERN_PATTERN.source})(?<=${CJK_BOUNDARY})|(?=${CJK_PATTERN.source})(?<=${WESTERN_BOUNDARY})`,
   'gu'

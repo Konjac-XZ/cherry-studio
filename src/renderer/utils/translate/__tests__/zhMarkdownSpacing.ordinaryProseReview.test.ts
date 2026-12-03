@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { normalizeZhMarkdownTextSpacing } from '@shared/utils/zhMarkdownSpacing'
 
 describe('mixed-script spacing in ordinary Markdown', () => {
+  it('spaces a percentage next to Chinese prose while keeping the number and sign together', () => {
+    const source = '证明中超过90%的部分并不属于解析数论。'
+    const expected = '证明中超过 90% 的部分并不属于解析数论。'
+
+    expect(normalizeZhMarkdownTextSpacing(source)).toBe(expected)
+    expect(normalizeZhMarkdownTextSpacing(expected)).toBe(expected)
+  })
+
   it('keeps a relative documentation path enclosed in Chinese corner quotes byte-for-byte', () => {
     const path = '安装文档API/快速入门 HTML版.md'
     const source = `查看「${path}」后下载SDK。`
