@@ -26,7 +26,7 @@ function compileElectron(run, env, cache) {
   for (const { name, inputs, global } of targets) {
     const output = `out/${name}`
     const undeclaredInputs = path.resolve('out', `.windows-x64-${name}-undeclared-inputs`)
-    cache.run(`electron-${name}`, inputs, [output], () => {
+    const build = () => {
       mkdirSync(path.dirname(undeclaredInputs), { recursive: true })
       rmSync(undeclaredInputs, { force: true })
       run(
@@ -46,7 +46,9 @@ function compileElectron(run, env, cache) {
       rmSync(undeclaredInputs, { force: true })
       console.log(`[build:win:x64:test] Electron ${name} cache bypassed for undeclared inputs`)
       return false
-    })
+    }
+    // App targets can gain module resolution candidates when new source files appear.
+    cache.run(`electron-${name}`, inputs, [output], build, { trackTopology: name !== 'pi-acp' })
   }
 }
 

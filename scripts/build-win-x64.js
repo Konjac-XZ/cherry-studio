@@ -114,12 +114,15 @@ run('Workspace and type checks', 'dotenv', ['--', 'node', 'scripts/build-win-x64
 const cache = createBuildCache(env.CHERRY_WINDOWS_BUILD_CACHE)
 compileElectron(run, env, cache.enabled ? cache : null)
 if (!fs.existsSync(require('electron'))) run('Electron runtime installation', 'install-electron', [], env)
+const { version } = require('../package.json')
+const installer = `dist/Cherry-Studio-${version}-win-x64-setup.exe`
 function verifySqlite() {
   verifyWorkspaceBetterSqlite3(env)
   verifyPackagedBetterSqlite3(env)
 }
 
 function packageInstaller() {
+  const started = Date.now()
   run(
     'NSIS packaging',
     'electron-builder',
@@ -135,14 +138,14 @@ function packageInstaller() {
     ],
     env
   )
+  if (fs.statSync(installer).mtimeMs < started)
+    throw new Error(`Packaging did not produce a fresh installer: ${installer}`)
   verifySqlite()
 }
 
 const nativeCache = cache.enabled && createWindowsTestNativeCache()
 if (nativeCache) {
-  const { version } = require('../package.json')
-  const installer = `dist/Cherry-Studio-${version}-win-x64-setup.exe`
-  const hit = cache.run('installer', ['.'], [installer, 'dist/win-unpacked'], packageInstaller, {
+  const hit = cache.run('installer', ['.'], [installer, 'dist/latest.yml', 'dist/win-unpacked'], packageInstaller, {
     key: [env.ELECTRON_BUILDER_COMPRESSION_LEVEL, nativeCache.toolchain],
     inputs: [
       'node_modules/.modules.yaml',

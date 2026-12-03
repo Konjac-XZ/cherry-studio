@@ -77,7 +77,6 @@ function createBuildCache(directory, root = process.cwd()) {
         process.arch,
         os.release(),
         root,
-        tree.map(([file]) => file),
         envFiles,
         Object.entries(process.env)
           .filter(([name]) => !unrelatedEnvironment.has(name.toUpperCase()))
@@ -109,10 +108,11 @@ function createBuildCache(directory, root = process.cwd()) {
   }
 
   const sourceKeys = new Map()
+  const topology = digest(JSON.stringify(tree.map(([file]) => file)))
 
   return {
     enabled: true,
-    run(name, groups, outputs, action, { key: variant, inputs: generated = [] } = {}) {
+    run(name, groups, outputs, action, { key: variant, inputs: generated = [], trackTopology = false } = {}) {
       const groupKey = JSON.stringify(groups)
       if (!sourceKeys.has(groupKey)) {
         const inputs = tree.filter(
@@ -122,7 +122,16 @@ function createBuildCache(directory, root = process.cwd()) {
       }
       let key
       try {
-        key = digest(JSON.stringify([environment, sourceKeys.get(groupKey), outputs, variant, inventory(generated)]))
+        key = digest(
+          JSON.stringify([
+            environment,
+            sourceKeys.get(groupKey),
+            outputs,
+            variant,
+            inventory(generated),
+            trackTopology ? topology : null
+          ])
+        )
       } catch {
         console.log(`[build-cache] ${name}: bypassed because a generated input could not be verified`)
         return action()

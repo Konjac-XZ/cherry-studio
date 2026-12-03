@@ -84,19 +84,23 @@ if ($WorkerRequest) {
         $activeHead = Read-Checkout $root
         if ($activeHead -ne $request.base) { throw 'Build checkout moved after discovery.' }
         if ($activeHead -ne $request.commit) {
-            $bundle = Join-Path $runDirectory 'source.bundle'
-            if ((Get-Item -LiteralPath $bundle).Length -ne $request.bundleBytes -or
-                (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $request.bundleHash) {
-                throw 'Transferred Git bundle does not match its local checksum.'
+            if (!$request.hasCommit) {
+                $bundle = Join-Path $runDirectory 'source.bundle'
+                if ((Get-Item -LiteralPath $bundle).Length -ne $request.bundleBytes -or
+                    (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $request.bundleHash) {
+                    throw 'Transferred Git bundle does not match its local checksum.'
+                }
+                if (!$activeHead) {
+                    & git init $repo
+                    if ($LASTEXITCODE -ne 0) { throw 'Could not initialize build checkout.' }
+                }
+                & git -C $repo bundle verify $bundle
+                if ($LASTEXITCODE -ne 0) { throw 'Could not verify Git bundle prerequisites.' }
+                & git -C $repo fetch --no-tags --no-write-fetch-head $bundle HEAD
+                if ($LASTEXITCODE -ne 0) { throw 'Could not fetch Git bundle.' }
+            } else {
+                Write-Host 'Reusing the requested Git revision already on the build host.'
             }
-            if (!$activeHead) {
-                & git init $repo
-                if ($LASTEXITCODE -ne 0) { throw 'Could not initialize build checkout.' }
-            }
-            & git -C $repo bundle verify $bundle
-            if ($LASTEXITCODE -ne 0) { throw 'Could not verify Git bundle prerequisites.' }
-            & git -C $repo fetch --no-tags --no-write-fetch-head $bundle HEAD
-            if ($LASTEXITCODE -ne 0) { throw 'Could not fetch Git bundle.' }
             & git -C $repo switch --detach $request.commit
             if ($LASTEXITCODE -ne 0) { throw 'Could not check out the requested commit.' }
         }
@@ -188,10 +192,11 @@ $discovery = @(
     "`$ProgressPreference = 'SilentlyContinue'"
     "function Read-Checkout { ${function:Read-Checkout} }"
     "`$base = Read-Checkout '$BuildRoot'"
+    "`$hasCommit = `$base -and (('$head' | git -C (Join-Path '$BuildRoot' 'repo') cat-file '--batch-check=%(objecttype)') -eq 'commit')"
     "`$freeGiB = [Math]::Round((Get-PSDrive -Name '$($BuildRoot.Substring(0, 1))').Free / 1GB, 2)"
     "`$runDirectory = Join-Path '$BuildRoot' '$runName'"
     'New-Item -ItemType Directory -Path $runDirectory | Out-Null'
-    '@{ computer = $env:COMPUTERNAME; base = $base; directory = $runDirectory; freeGiB = $freeGiB } | ConvertTo-Json -Compress'
+    '@{ computer = $env:COMPUTERNAME; base = $base; hasCommit = $hasCommit; directory = $runDirectory; freeGiB = $freeGiB } | ConvertTo-Json -Compress'
 ) -join "`n"
 $remote = Invoke-RemotePowerShell $discovery | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or !$remote.directory) { throw 'Could not discover an idle build checkout.' }
@@ -201,6 +206,7 @@ $transport = "${BuildHost}:$remoteDirectory"
 $request = @{
     computer = $remote.computer
     base = $remote.base
+    hasCommit = $remote.hasCommit
     commit = $head
     rendererTest = @($RendererTest)
     rebuild = [bool]$Rebuild
@@ -211,7 +217,7 @@ New-Item -ItemType Directory -Path $temp | Out-Null
 $bundle = Join-Path $temp 'source.bundle'
 try {
     $transfer = @($PSCommandPath)
-    if ($remote.base -ne $head) {
+    if ($remote.base -ne $head -and !$remote.hasCommit) {
         $range = @('HEAD')
         if ($remote.base) {
             & git merge-base --is-ancestor $remote.base $head

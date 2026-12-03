@@ -74,6 +74,14 @@ Keep transfer files and logs outside the source checkout.
 
 ## Build on MyServer-Windows
 
+Use the [remote x64 dispatcher](../../../scripts/build-win-x64-remote.ps1) from the
+development checkout for routine test installers. Pass `-OutputDirectory` with an
+existing local folder to download the installer. Its delivery report measures
+dispatch, Git synchronization, remote build, transfer, and local SHA-256
+verification. The worker reuses verified components and matching test installers
+in its locked checkout. Pass `-Rebuild` to rerun build stages while keeping the
+normal package-manager caches.
+
 Check the committed `package.json` engine and `packageManager` values remotely.
 Use the pinned pnpm version; do not upgrade dependencies to make a build pass.
 If pnpm is absent from PATH, use Corepack to create shims in a task-owned tools

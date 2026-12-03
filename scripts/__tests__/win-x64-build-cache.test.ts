@@ -106,4 +106,21 @@ describe('Windows build component cache', () => {
     run(build)
     expect(build).toHaveBeenCalledTimes(2)
   })
+
+  it('can reuse workspace outputs on renderer file additions while checking bundle topology', () => {
+    const workspace = vi.fn(() => put('out/main/workspace.js', 'checked'))
+    const electron = vi.fn(() => put('out/main/main.js', 'compiled'))
+    const build = () => {
+      const session = createBuildCache(cache, repo)
+      session.run('workspace', ['packages'], ['out/main/workspace.js'], workspace)
+      session.run('bundle', ['src/main'], ['out/main/main.js'], electron, { trackTopology: true })
+    }
+
+    build()
+    put('src/renderer/new.ts', 'export const added = 1')
+    commit()
+    build()
+    expect(workspace).toHaveBeenCalledTimes(1)
+    expect(electron).toHaveBeenCalledTimes(2)
+  })
 })
