@@ -1476,13 +1476,13 @@ const TranslatePromptField: FC = () => {
         if (prompt) setLastTab(prompt.id)
       }}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <TabsList aria-label={t('common.prompt')}>
+        <TabsList aria-label={t('common.prompt')} className="h-auto min-h-9 max-w-full flex-wrap justify-start">
           {prompts.map(({ id, label, isDefault }) => (
             <TabsTrigger
               key={id}
               value={id}
               aria-label={isDefault ? undefined : t('translate.settings.prompt.tab.modified', { label })}
-              className="px-3">
+              className="h-auto flex-none px-3">
               {label}
               <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full bg-primary', isDefault && 'invisible')} />
             </TabsTrigger>
