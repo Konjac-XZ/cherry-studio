@@ -523,6 +523,8 @@ export type RendererPersistCacheSchema = {
   'settings.skills.enabled_only': boolean
   'settings.device_connections.step': 'download' | 'connect' | 'complete'
   'ui.translate.prompt_tab': 'other_to_native' | 'native_to_other' | 'polish' | 'temporary'
+  'ui.translate.regex_tab': 'before' | 'after'
+  'ui.translate.request_tab': 'translate' | 'polish'
   // Usage statistics view selections, persisted so leaving and re-entering the page restores
   // them. The heatmap drill-down date stays component-local: a stored past date would reopen
   // the page on an empty range.
@@ -598,6 +600,8 @@ export const DefaultRendererPersistCache: RendererPersistCacheSchema = {
   'settings.skills.enabled_only': false,
   'settings.device_connections.step': 'download',
   'ui.translate.prompt_tab': 'other_to_native',
+  'ui.translate.regex_tab': 'before',
+  'ui.translate.request_tab': 'translate',
   'settings.usage.window': '30d',
   'settings.usage.group_by': 'provider',
   'settings.usage.chart_metric': 'tokens',

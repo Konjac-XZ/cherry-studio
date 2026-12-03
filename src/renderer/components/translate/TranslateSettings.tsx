@@ -697,6 +697,7 @@ const TranslateRequestSettings: FC<{ safePersist?: PersistPreference; className?
     'feature.translate.reasoning.translate_auto_disable'
   )
   const [polishAutoDisable, setPolishAutoDisable] = usePreference('feature.translate.reasoning.polish_auto_disable')
+  const [requestTab, setRequestTab] = usePersistCache('ui.translate.request_tab')
 
   const scopes = [
     {
@@ -716,28 +717,43 @@ const TranslateRequestSettings: FC<{ safePersist?: PersistPreference; className?
       setAutoDisable: setPolishAutoDisable
     }
   ] as const
+  const activeScope = requestTab === 'polish' ? scopes[1] : scopes[0]
+  const title = t('translate.settings.custom_body.title')
 
   return (
-    <PageSidePanelSection title={t('translate.settings.custom_body.title')} className={className}>
-      <div className="flex flex-col gap-6">
+    <PageSidePanelSection title={title} className={className}>
+      <Tabs
+        value={activeScope.key}
+        onValueChange={(value) => setRequestTab(value === 'polish' ? 'polish' : 'translate')}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList aria-label={title}>
+            {scopes.map(({ key, title }) => (
+              <TabsTrigger key={key} value={key} className="px-3">
+                {title}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void safePersist(
+                activeScope.setParameters([...activeScope.parameters, { name: '', type: 'string', value: '' }]),
+                `${activeScope.key} custom parameter`
+              )
+            }>
+            <Plus size={13} />
+            {t('translate.settings.custom_body.add_parameter')}
+          </Button>
+        </div>
         {scopes.map((scope) => (
-          <div key={scope.key} className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-sm">{scope.title}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void safePersist(
-                    scope.setParameters([...scope.parameters, { name: '', type: 'string', value: '' }]),
-                    `${scope.key} custom parameter`
-                  )
-                }>
-                <Plus size={13} />
-                {t('translate.settings.custom_body.add_parameter')}
-              </Button>
-            </div>
+          <TabsContent
+            key={scope.key}
+            value={scope.key}
+            forceMount
+            hidden={scope.key !== activeScope.key}
+            className="space-y-2">
             {scope.parameters.map((parameter, index) => (
               <CustomParameterRow
                 key={`${scope.key}-${index}`}
@@ -773,9 +789,9 @@ const TranslateRequestSettings: FC<{ safePersist?: PersistPreference; className?
                 />
               }
             />
-          </div>
+          </TabsContent>
         ))}
-      </div>
+      </Tabs>
     </PageSidePanelSection>
   )
 }
@@ -858,6 +874,13 @@ const RegexRulesSettings: FC<{
 }> = ({ safePersist = defaultPersist, className, onPreview }) => {
   const { t } = useTranslation()
   const [rules, setRules] = usePreference('feature.translate.post_processing.regex_rules')
+  const [regexTab, setRegexTab] = usePersistCache('ui.translate.regex_tab')
+  const activeStage = regexTab === 'after' ? 'after' : 'before'
+  const stages = [
+    { key: 'before', label: t('translate.settings.regex_rules.before_translation') },
+    { key: 'after', label: t('translate.settings.regex_rules.after_translation') }
+  ] as const
+  const title = t('translate.settings.regex_rules.title')
 
   const save = (next: TranslateRegexReplacementRule[]) =>
     safePersist(setRules(next), 'translate regex replacement rules')
@@ -886,28 +909,43 @@ const RegexRulesSettings: FC<{
   }
 
   return (
-    <PageSidePanelSection title={t('translate.settings.regex_rules.title')} className={className}>
-      <div className="flex flex-col gap-4">
-        <RegexRuleGroup
-          title={t('translate.settings.regex_rules.before_translation')}
-          rules={rules.filter((rule) => getRegexRuleStage(rule) === 'before')}
-          onAdd={() => void addRule('before')}
-          onPreview={onPreview ? () => onPreview('before') : undefined}
-          onUpdate={(id, changes) => void updateRule(id, changes)}
-          onRemove={(id) => void removeRule(id)}
-          onReorder={(reordered) => reorderRules('before', reordered)}
-        />
-        <div className="border-border-subtle border-t" />
-        <RegexRuleGroup
-          title={t('translate.settings.regex_rules.after_translation')}
-          rules={rules.filter((rule) => getRegexRuleStage(rule) === 'after')}
-          onAdd={() => void addRule('after')}
-          onPreview={onPreview ? () => onPreview('after') : undefined}
-          onUpdate={(id, changes) => void updateRule(id, changes)}
-          onRemove={(id) => void removeRule(id)}
-          onReorder={(reordered) => reorderRules('after', reordered)}
-        />
-      </div>
+    <PageSidePanelSection title={title} className={className}>
+      <Tabs
+        role="group"
+        aria-label={title}
+        value={activeStage}
+        onValueChange={(value) => setRegexTab(value === 'after' ? 'after' : 'before')}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList aria-label={title}>
+            {stages.map(({ key, label }) => (
+              <TabsTrigger key={key} value={key} className="px-3">
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <div className="flex items-center gap-2">
+            {onPreview && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => onPreview(activeStage)}>
+                {t('common.preview')}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={() => void addRule(activeStage)}>
+              <Plus size={13} />
+              {t('common.add')}
+            </Button>
+          </div>
+        </div>
+        {stages.map(({ key }) => (
+          <TabsContent key={key} value={key} forceMount hidden={key !== activeStage}>
+            <RegexRuleList
+              rules={rules.filter((rule) => getRegexRuleStage(rule) === key)}
+              onUpdate={(id, changes) => void updateRule(id, changes)}
+              onRemove={(id) => void removeRule(id)}
+              onReorder={(reordered) => reorderRules(key, reordered)}
+            />
+          </TabsContent>
+        ))}
+      </Tabs>
     </PageSidePanelSection>
   )
 }
@@ -926,108 +964,89 @@ const regexRuleActionClassName =
 const regexRuleDragRestrictions = { scrollableAncestor: true }
 const regexRuleItemStyle = { cursor: 'auto' }
 
-const RegexRuleGroup: FC<{
-  title: string
+const RegexRuleList: FC<{
   rules: TranslateRegexReplacementRule[]
-  onAdd: () => void
-  onPreview?: () => void
   onUpdate: (id: string, changes: Partial<TranslateRegexReplacementRule>) => void
   onRemove: (id: string) => void
   onReorder: (rules: TranslateRegexReplacementRule[]) => Promise<void>
-}> = ({ title, rules, onAdd, onPreview, onUpdate, onRemove, onReorder }) => {
+}> = ({ rules, onUpdate, onRemove, onReorder }) => {
   const { t } = useTranslation()
 
   return (
-    <div role="group" aria-label={title} className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-medium text-sm">{title}</span>
-        <div className="flex items-center gap-2">
-          {onPreview && (
-            <Button type="button" variant="ghost" size="sm" onClick={onPreview}>
-              {t('common.preview')}
-            </Button>
-          )}
-          <Button type="button" variant="ghost" size="sm" onClick={onAdd}>
-            <Plus size={13} />
-            {t('common.add')}
-          </Button>
-        </div>
-      </div>
-      <ReorderableList
-        items={rules}
-        getId={getRegexRuleId}
-        onReorder={onReorder}
-        dragHandle
-        useDragOverlay={false}
-        restrictions={regexRuleDragRestrictions}
-        itemStyle={regexRuleItemStyle}
-        className="divide-y divide-border-subtle"
-        renderItem={(rule, _index, { dragHandleProps, dragging }) => (
-          <div
-            className={cn(
-              'group grid grid-cols-[1.5rem_auto_minmax(0,2fr)_auto_minmax(0,1fr)_1.5rem] items-start gap-1 px-0.5 py-1.5',
-              dragging && 'rounded-md bg-background-subtle',
-              rule.enabled === false && 'opacity-60 focus-within:opacity-100'
-            )}>
-            <IconButton
-              ref={dragHandleProps?.ref}
-              size="sm"
-              aria-label={t('richEditor.dragHandle')}
-              className={cn('mt-0.5 touch-none cursor-grab active:cursor-grabbing', regexRuleActionClassName)}>
-              <GripVertical size={13} />
-            </IconButton>
-            <Switch
-              size="xs"
-              aria-label={t('common.enabled')}
-              checked={rule.enabled !== false}
-              className="mt-1.5 shadow-none data-[state=checked]:bg-muted-foreground"
-              onCheckedChange={(enabled) => onUpdate(rule.id, { enabled })}
-            />
-            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] gap-0.5">
-              <Textarea.Input
-                rows={1}
-                className={regexRuleTextareaClassName}
-                value={rule.pattern}
-                aria-label={t('translate.settings.regex_rules.preview_issue_field.pattern')}
-                onValueChange={(pattern) => onUpdate(rule.id, { pattern })}
-              />
-              <div className="relative">
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute top-1 left-1 font-mono text-foreground-tertiary text-sm">
-                  /
-                </span>
-                <Input
-                  value={rule.flags}
-                  aria-label={t('translate.settings.regex_rules.preview_issue_field.flags')}
-                  className={cn(regexRuleInputClassName, 'h-7 py-1 pr-0.5 pl-3 leading-5')}
-                  onChange={(event) => onUpdate(rule.id, { flags: event.target.value })}
-                />
-              </div>
-            </div>
-            <span aria-hidden className="pt-1 text-foreground-tertiary text-sm leading-5">
-              →
-            </span>
+    <ReorderableList
+      items={rules}
+      getId={getRegexRuleId}
+      onReorder={onReorder}
+      dragHandle
+      useDragOverlay={false}
+      restrictions={regexRuleDragRestrictions}
+      itemStyle={regexRuleItemStyle}
+      className="divide-y divide-border-subtle"
+      renderItem={(rule, _index, { dragHandleProps, dragging }) => (
+        <div
+          className={cn(
+            'group grid grid-cols-[1.5rem_auto_minmax(0,2fr)_auto_minmax(0,1fr)_1.5rem] items-start gap-1 px-0.5 py-1.5',
+            dragging && 'rounded-md bg-background-subtle',
+            rule.enabled === false && 'opacity-60 focus-within:opacity-100'
+          )}>
+          <IconButton
+            ref={dragHandleProps?.ref}
+            size="sm"
+            aria-label={t('richEditor.dragHandle')}
+            className={cn('mt-0.5 touch-none cursor-grab active:cursor-grabbing', regexRuleActionClassName)}>
+            <GripVertical size={13} />
+          </IconButton>
+          <Switch
+            size="xs"
+            aria-label={t('common.enabled')}
+            checked={rule.enabled !== false}
+            className="mt-1.5 shadow-none"
+            onCheckedChange={(enabled) => onUpdate(rule.id, { enabled })}
+          />
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] gap-0.5">
             <Textarea.Input
               rows={1}
-              value={rule.replacement}
-              placeholder="∅"
               className={regexRuleTextareaClassName}
-              aria-label={t('translate.settings.regex_rules.preview_issue_field.replacement')}
-              onValueChange={(replacement) => onUpdate(rule.id, { replacement })}
+              value={rule.pattern}
+              aria-label={t('translate.settings.regex_rules.preview_issue_field.pattern')}
+              onValueChange={(pattern) => onUpdate(rule.id, { pattern })}
             />
-            <IconButton
-              size="sm"
-              tone="destructive"
-              aria-label={t('common.delete')}
-              className={cn('mt-0.5', regexRuleActionClassName)}
-              onClick={() => onRemove(rule.id)}>
-              <X size={12} />
-            </IconButton>
+            <div className="relative">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-1 left-1 font-mono text-foreground-tertiary text-sm">
+                /
+              </span>
+              <Input
+                value={rule.flags}
+                aria-label={t('translate.settings.regex_rules.preview_issue_field.flags')}
+                className={cn(regexRuleInputClassName, 'h-7 py-1 pr-0.5 pl-3 leading-5')}
+                onChange={(event) => onUpdate(rule.id, { flags: event.target.value })}
+              />
+            </div>
           </div>
-        )}
-      />
-    </div>
+          <span aria-hidden className="pt-1 text-foreground-tertiary text-sm leading-5">
+            →
+          </span>
+          <Textarea.Input
+            rows={1}
+            value={rule.replacement}
+            placeholder="∅"
+            className={regexRuleTextareaClassName}
+            aria-label={t('translate.settings.regex_rules.preview_issue_field.replacement')}
+            onValueChange={(replacement) => onUpdate(rule.id, { replacement })}
+          />
+          <IconButton
+            size="sm"
+            tone="destructive"
+            aria-label={t('common.delete')}
+            className={cn('mt-0.5', regexRuleActionClassName)}
+            onClick={() => onRemove(rule.id)}>
+            <X size={12} />
+          </IconButton>
+        </div>
+      )}
+    />
   )
 }
 
@@ -1275,9 +1294,12 @@ const TranslateSettingsCoreContent: FC<{
   onPreviewRegexRules,
   safePersist
 }) => {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-col gap-5">
-      <TranslatePromptField className={cardClassName} />
+      <PageSidePanelSection title={t('translate.settings.prompt.title')} className={cardClassName}>
+        <TranslatePromptField />
+      </PageSidePanelSection>
       <GlossarySettings className={cardClassName} />
       <RegexRulesSettings safePersist={safePersist} className={cardClassName} onPreview={onPreviewRegexRules} />
       {includeJsonSettings && <JsonViewSettings safePersist={safePersist} className={cardClassName} />}
@@ -1410,7 +1432,7 @@ const useAdditionalPrompt = (
   return { value: local, isDefault: local === defaultValue, onChange: schedule, onReset: () => schedule(defaultValue) }
 }
 
-const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
+const TranslatePromptField: FC = () => {
   const { t } = useTranslation()
   const [lastTab, setLastTab] = usePersistCache('ui.translate.prompt_tab')
   const otherToNative = useAdditionalPrompt('feature.translate.prompt.other_to_native', TRANSLATE_PROMPT)
@@ -1447,7 +1469,6 @@ const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
 
   return (
     <Tabs
-      className={className}
       value={activePrompt.id}
       onValueChange={(value) => {
         const prompt = prompts.find(({ id }) => id === value)

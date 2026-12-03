@@ -404,12 +404,15 @@ describe('TranslateSettings', () => {
   const setBidirectionalEnabled = vi.fn().mockResolvedValue(undefined)
   const setModelPrompt = vi.fn().mockResolvedValue(undefined)
   const setTemporaryPrompt = vi.fn().mockResolvedValue(undefined)
+  const setPolishParameters = vi.fn().mockResolvedValue(undefined)
   const setNativeToOtherModel = vi.fn().mockResolvedValue(undefined)
   const setNativeFollowsGlobal = vi.fn().mockResolvedValue(undefined)
   const fallbackSetter = vi.fn().mockResolvedValue(undefined)
 
   beforeEach(() => {
     cacheService.setPersist('ui.translate.prompt_tab', 'other_to_native')
+    cacheService.setPersist('ui.translate.regex_tab', 'before')
+    cacheService.setPersist('ui.translate.request_tab', 'translate')
     MockUsePreferenceUtils.resetMocks()
     mockLanguages = []
     modelCatalogMock.models = []
@@ -426,6 +429,7 @@ describe('TranslateSettings', () => {
     setBidirectionalEnabled.mockReset()
     setModelPrompt.mockReset()
     setTemporaryPrompt.mockReset()
+    setPolishParameters.mockReset()
     setNativeToOtherModel.mockReset()
     setNativeFollowsGlobal.mockReset()
     fallbackSetter.mockReset()
@@ -442,6 +446,7 @@ describe('TranslateSettings', () => {
       ['feature.translate.page.bidirectional_enabled', setBidirectionalEnabled],
       ['feature.translate.model_prompt', setModelPrompt],
       ['feature.translate.prompt.temporary', setTemporaryPrompt],
+      ['feature.translate.request.polish_custom_parameters', setPolishParameters],
       ['feature.translate.model.native_to_other_id', setNativeToOtherModel],
       ['feature.translate.model.native_to_other_follows_global', setNativeFollowsGlobal]
     ])
@@ -536,6 +541,7 @@ describe('TranslateSettings', () => {
     expect(screen.getByTestId('translate-settings-header')).toBe(dialogHeader)
     expect(screen.getByRole('heading', { name: 'settings.moresetting.label' })).toBeInTheDocument()
     expect(screen.getByText('translate.settings.group_json_view')).toBeInTheDocument()
+    expect(screen.getByText('translate.settings.prompt.title')).toBeVisible()
     expect(screen.getByRole('textbox', { name: 'translate.settings.prompt.other_to_native' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'common.back' }))
@@ -589,23 +595,17 @@ describe('TranslateSettings', () => {
   it.each(['before', 'after'] as const)(
     'creates %s regex rules with global, multiline, case-insensitive flags',
     async (stage) => {
+      const user = userEvent.setup()
       render(<TranslateSettings visible onClose={vi.fn()} />)
       fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
-
-      const beforeGroup = screen.getByRole('group', { name: 'translate.settings.regex_rules.before_translation' })
-      expect(
-        screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })
-      ).toBeInTheDocument()
 
       const regexTitle = screen.getByText('translate.settings.regex_rules.title')
       const jsonTitle = screen.getByText('translate.settings.group_json_view')
       expect(regexTitle.compareDocumentPosition(jsonTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-      const targetGroup =
-        stage === 'before'
-          ? beforeGroup
-          : screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })
-      fireEvent.click(within(targetGroup).getByRole('button', { name: 'common.add' }))
+      await user.click(screen.getByRole('tab', { name: `translate.settings.regex_rules.${stage}_translation` }))
+      const regex = within(screen.getByRole('group', { name: 'translate.settings.regex_rules.title' }))
+      await user.click(regex.getByRole('button', { name: 'common.add' }))
       await waitFor(() =>
         expect(fallbackSetter).toHaveBeenCalledWith([
           expect.objectContaining({ stage, pattern: '', flags: 'gmi', replacement: '' })
@@ -615,13 +615,15 @@ describe('TranslateSettings', () => {
   )
 
   it('keeps the empty replacement marker out of saved regex rules', async () => {
+    const user = userEvent.setup()
     MockUsePreferenceUtils.setPreferenceValue('feature.translate.post_processing.regex_rules', [
       { id: 'legacy', pattern: 'x', flags: 'gmi', replacement: '', enabled: true }
     ])
     render(<TranslateSettings visible onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
 
-    const after = within(screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' }))
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.regex_rules.after_translation' }))
+    const after = within(screen.getByRole('tabpanel', { name: 'translate.settings.regex_rules.after_translation' }))
     const replacement = after.getByRole('textbox', {
       name: 'translate.settings.regex_rules.preview_issue_field.replacement'
     })
@@ -642,6 +644,7 @@ describe('TranslateSettings', () => {
   })
 
   it('previews each regex stage against temporary input through a selected rule step', async () => {
+    const user = userEvent.setup()
     MockUsePreferenceUtils.setPreferenceValue('feature.translate.post_processing.regex_rules', [
       { id: 'before-1', pattern: 'foo', replacement: 'bar', flags: 'g', enabled: true, stage: 'before' },
       { id: 'before-2', pattern: 'bar', replacement: 'baz', flags: 'g', enabled: true, stage: 'before' },
@@ -650,12 +653,7 @@ describe('TranslateSettings', () => {
     render(<TranslateSettings visible onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
 
-    const beforeGroup = screen.getByRole('group', { name: 'translate.settings.regex_rules.before_translation' })
-    const afterGroup = screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' })
-    expect(within(beforeGroup).getByRole('button', { name: 'common.preview' })).toBeInTheDocument()
-    expect(within(afterGroup).getByRole('button', { name: 'common.preview' })).toBeInTheDocument()
-
-    fireEvent.click(within(beforeGroup).getByRole('button', { name: 'common.preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'common.preview' }))
 
     expect(
       screen.getByRole('heading', {
@@ -704,6 +702,30 @@ describe('TranslateSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'common.back' }))
     expect(screen.getByRole('heading', { name: 'settings.moresetting.label' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.regex_rules.after_translation' }))
+    await user.click(screen.getByRole('button', { name: 'common.preview' }))
+    expect(
+      screen.getByRole('heading', { name: 'common.preview · translate.settings.regex_rules.after_translation' })
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'common.back' }))
+    expect(
+      screen.getByRole('tab', { name: 'translate.settings.regex_rules.after_translation', selected: true })
+    ).toBeVisible()
+  })
+
+  it('adds a request parameter only to the selected polish scope and remembers that scope', async () => {
+    const user = userEvent.setup()
+    render(<TranslateSettings visible onClose={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.custom_body.polish' }))
+    await user.click(screen.getByRole('button', { name: 'translate.settings.custom_body.add_parameter' }))
+
+    expect(setPolishParameters).toHaveBeenCalledWith([{ name: '', type: 'string', value: '' }])
+    expect(fallbackSetter).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'common.back' }))
+    await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+    expect(screen.getByRole('tab', { name: 'translate.settings.custom_body.polish', selected: true })).toBeVisible()
   })
 
   it('shows skipped regex rule errors while later valid rules still affect the preview', async () => {
@@ -717,12 +739,7 @@ describe('TranslateSettings', () => {
     ])
     render(<TranslateSettings visible onClose={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
-    await user.click(
-      within(screen.getByRole('group', { name: 'translate.settings.regex_rules.before_translation' })).getByRole(
-        'button',
-        { name: 'common.preview' }
-      )
-    )
+    await user.click(screen.getByRole('button', { name: 'common.preview' }))
 
     const sourceUpdateListener = mergeViewTestState.configs[0].a.extensions
       .flat()
@@ -800,6 +817,7 @@ describe('TranslateSettingsPanelContent', () => {
 
   beforeEach(() => {
     cacheService.setPersist('ui.translate.prompt_tab', 'native_to_other')
+    cacheService.setPersist('ui.translate.request_tab', 'translate')
     MockUsePreferenceUtils.resetMocks()
     mockLanguages = []
     modelCatalogMock.models = []
