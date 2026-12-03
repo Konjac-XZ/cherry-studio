@@ -107,7 +107,15 @@ verifyWorkspaceBetterSqlite3(env)
 run(
   'NSIS packaging',
   'electron-builder',
-  ['--win', 'nsis', '--x64', '--config.compression=store', '--publish', 'never'],
+  [
+    '--win',
+    'nsis',
+    '--x64',
+    '--config.compression=store',
+    '--config.nsis.differentialPackage=false',
+    '--publish',
+    'never'
+  ],
   env
 )
 verifyPackagedBetterSqlite3(env)
