@@ -61,7 +61,23 @@ function prepareWorkspace(run, env, cache) {
       outputs.push(directory === speechDirectory ? { path: output, exclude: 'native' } : output)
     }
   }
-  return cache.run('workspace', workspaceInputs, outputs, prepare)
+  return cache.run('workspace', workspaceInputs, outputs, () =>
+    run(
+      'Workspace preparation',
+      'pnpm',
+      [
+        '--filter',
+        '"@cherrystudio/agent-runtime*"',
+        '--filter',
+        '@cherrystudio/agent-behavior',
+        ...postinstallPackages.flatMap((name) => ['--filter', name]),
+        '--workspace-concurrency=6',
+        'run',
+        'build'
+      ],
+      env
+    )
+  )
 }
 
 function checkTypes(run, env, cache) {

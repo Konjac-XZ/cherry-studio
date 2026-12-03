@@ -36,7 +36,7 @@ export default defineConfig(async (): Promise<UserConfig> => {
   const groups: string[] = JSON.parse(rawGroups)
   const type = target === 'main' || target === 'preload' || target === 'renderer' ? target : 'main'
   let config: UserConfig
-  if (target === 'utility-process') config = (await import('../electron.vite.entries.config')).default
+  if (target === 'utility-process') config = (await import('../electron.vite.entries.config')).default as UserConfig
   else if (target === 'pi-acp') config = (await import('../electron.vite.pi.config')).default
   else if (target === type) config = (await import('../electron.vite.config')).default
   else throw new Error(`Unknown Windows test build target ${target}`)

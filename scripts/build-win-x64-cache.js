@@ -5,6 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const scopedRoots = ['src', 'packages', 'native', 'resources', 'tests', 'public', 'local']
+const workspaceDirectory = /^(?:packages|native)\/[^/]+\/$/
 const generatedDirectory = /^(?:packages\/[^/]+|native\/[^/]+)\/(?:dist|node_modules|\.tsbuildinfo)\/$/
 
 function digest(value) {
@@ -37,10 +38,14 @@ function createBuildCache(directory, root = process.cwd()) {
       'build',
       'scripts'
     )
-    const localInput = ignored.find(
-      (file) =>
-        file !== 'resources/binaries/' && file !== 'native/external-app/build/' && !generatedDirectory.test(file)
-    )
+    const localInput = ignored.find((file) => {
+      if (file === 'resources/binaries/' || file === 'native/external-app/build/' || generatedDirectory.test(file))
+        return false
+      if (!workspaceDirectory.test(file)) return true
+      return !fs
+        .readdirSync(path.join(root, file), { withFileTypes: true })
+        .every((entry) => entry.isDirectory() && generatedDirectory.test(`${file}${entry.name}/`))
+    })
     if (localInput) {
       console.log(`[build-cache] Bypassed due to ignored build input: ${localInput}`)
       return disabled
