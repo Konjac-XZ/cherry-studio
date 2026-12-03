@@ -20,24 +20,27 @@ type OffsetEdit = {
   replacement: string
 }
 
+type SpacingBoundary = 'cjk' | 'western' | 'delimited-cjk-social' | 'other' | null
+
 type InlineSpacingUnit = {
   end: number
-  firstVisible: string | null
-  lastVisible: string | null
+  firstVisible: SpacingBoundary
+  lastVisible: SpacingBoundary
   raw: string
   start: number
   visibleText: string
 }
 
 type TextSpacingToken = {
-  firstVisible: string | null
-  lastVisible: string | null
+  firstVisible: SpacingBoundary
+  lastVisible: SpacingBoundary
   raw: string
   visibleText: string
 }
 
 const CONTAINER_TYPES = new Set(['heading', 'paragraph', 'tableCell'])
 const OPAQUE_INLINE_NODE_TYPES = new Set(['break', 'image', 'imageReference', 'inlineCode', 'inlineMath'])
+const EMPHASIS_TYPES = new Set(['strong', 'emphasis', 'delete'])
 
 const EMAIL_PATTERN = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu
 const CHARACTER_REFERENCE_PATTERN = /&(?:#[0-9]+|#x[\da-f]+|[a-z][a-z\d]*);/giu
@@ -65,15 +68,96 @@ const HYPHENATED_IDENTIFIER_PATTERN =
   /(?<![\w.-])[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)*(?:-[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)*)+\b/gu
 const YAML_LINE_PATTERN = /^\s*[A-Za-z0-9_-]+\s*:[\t ]+.+$/u
 const CJK_PATTERN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const STARTS_WITH_CJK = new RegExp(`^${CJK_PATTERN.source}`, 'u')
 const WESTERN_PATTERN = /[\p{Script=Latin}0-9]/u
 const SEMANTIC_CHARACTER = new RegExp(`${CJK_PATTERN.source}|${WESTERN_PATTERN.source}`, 'u')
 const SEMANTIC_CHARACTERS = new RegExp(SEMANTIC_CHARACTER.source, 'gu')
 const CJK_BOUNDARY = String.raw`${CJK_PATTERN.source}\p{M}*`
-const WESTERN_BOUNDARY = String.raw`(?:${WESTERN_PATTERN.source}\p{M}*|[0-9]%)`
+const SOCIAL_PREFIX = String.raw`[@#](?=[\p{L}\p{N}_])`
+const ENCODED_HASH = encodedSymbol('#', 'num')
+const SOCIAL_SIGIL = String.raw`(?:[@#]|${ENCODED_HASH}|${encodedSymbol('@', 'commat')})`
+const CJK_SOCIAL_WORD = String.raw`[\p{L}\p{M}\p{N}_-]`
+const CJK_SOCIAL_BODY = String.raw`${CJK_PATTERN.source}${CJK_SOCIAL_WORD}*(?:[.·]${CJK_SOCIAL_WORD}+)*`
+const LATIN_SOCIAL_WORD = String.raw`[\p{Script=Latin}\p{M}0-9_]`
+const LATIN_SOCIAL_BODY = String.raw`${LATIN_SOCIAL_WORD}+(?:[.-]${LATIN_SOCIAL_WORD}+)*`
+const SOCIAL_TOKEN = String.raw`${SOCIAL_SIGIL}(?:${LATIN_SOCIAL_BODY}[._-]${CJK_SOCIAL_BODY}|${LATIN_SOCIAL_BODY}|${CJK_SOCIAL_BODY})`
+const SOCIAL_START_BOUNDARY = String.raw`(?<![\p{Script=Latin}0-9_@#&\\])`
+const SOCIAL_ATOM = new RegExp(`${SOCIAL_START_BOUNDARY}${SOCIAL_TOKEN}`, 'gu')
+const SOCIAL_TOKEN_SOURCE = new RegExp(`^${SOCIAL_TOKEN}$`, 'u')
+const ENDS_WITH_LATIN_SOCIAL = new RegExp(`${SOCIAL_START_BOUNDARY}${SOCIAL_SIGIL}${LATIN_SOCIAL_BODY}$`, 'u')
+const NUMBER = String.raw`(?:[0-9]+(?:[.,][0-9]+)*|\.[0-9]+)`
+const NUMBER_START = String.raw`(?:[0-9]|\.[0-9])`
+const STARTS_WITH_NUMBER = new RegExp(`^${NUMBER_START}`, 'u')
+const ENCODED_PERCENT = `(?:${encodedSymbol('%', 'percnt')}|${encodedSymbol('％')})`
+const EXPRESSION_OPERATOR = String.raw`[\t ]*[-+−=＝<>＜＞≤≥≠≈≡*/×÷^]`
+const EXPONENT = String.raw`(?:[eE][-+]?[0-9]+)?`
+const PERCENT_EXPRESSION_END = String.raw`(?:[\t ]*${NUMBER}|${EXPRESSION_OPERATOR})`
+const PERCENT_EXPRESSION = String.raw`[\t ]*(?:[%％]|${ENCODED_PERCENT})${PERCENT_EXPRESSION_END}`
+const EXPRESSION_TAIL = String.raw`${EXPONENT}(?:${EXPRESSION_OPERATOR}|${PERCENT_EXPRESSION})`
+const SIGN = String.raw`[-+−±]`
+const ENCODED_PLUS = encodedSymbol('+', 'plus')
+const ENCODED_SIGN = `(?:${ENCODED_PLUS}|${encodedSymbol('-')}|${encodedSymbol('−', 'minus')}|${encodedSymbol('±', 'plusmn', 'PlusMinus', 'pm')})`
+const SOURCE_SIGN = `(?:${SIGN}|${ENCODED_SIGN})`
+const ENCODED_SIGNED_EXPRESSION = String.raw`(?:${ENCODED_SIGN}${NUMBER}${EXPRESSION_TAIL}|${SIGN}${NUMBER}${EXPONENT}[\t ]*${ENCODED_PERCENT}${PERCENT_EXPRESSION_END})`
+const ENCODED_SIGNED_EXPRESSION_ATOM = new RegExp(ENCODED_SIGNED_EXPRESSION, 'gu')
+const ENCODED_SIGNED_EXPRESSION_SOURCE = new RegExp(`^${ENCODED_SIGNED_EXPRESSION}$`, 'u')
+const CURRENCY = String.raw`\p{Sc}`
+const ENCODED_CURRENCY = `(?:${encodedSymbol('$', 'dollar')}|${encodedSymbol('＄')}|${encodedSymbol('¥', 'yen')}|${encodedSymbol('￥')}|${encodedSymbol('€', 'euro')}|${encodedSymbol('£', 'pound')}|${encodedSymbol('₩')})`
+const QUANTITY_SEPARATOR = String.raw`[\t \u00a0\u202f]`
+const NUMBER_PREFIX = String.raw`(?:${SIGN}(?!${NUMBER}${EXPRESSION_TAIL})${CURRENCY}?(?=${NUMBER_START})|${CURRENCY}${SIGN}?(?=${QUANTITY_SEPARATOR}?${NUMBER_START}))`
+const QUANTITY_SUFFIX = String.raw`[%％‰°℃℉\p{Sc}]`
+const NUMBER_SUFFIX = String.raw`[0-9]${QUANTITY_SEPARATOR}?${QUANTITY_SUFFIX}`
+const ENCODED_LANGUAGE = String.raw`(?:[CcFf]${ENCODED_HASH}|[CcGg](?:${ENCODED_PLUS}(?:\+|${ENCODED_PLUS})|\+${ENCODED_PLUS}))`
+const LANGUAGE_NAME = String.raw`(?:[CcGg]\+\+|[CcFf]#|${ENCODED_LANGUAGE})`
+const ENCODED_LANGUAGE_ATOM = new RegExp(String.raw`(?<![\p{Script=Latin}0-9_])${ENCODED_LANGUAGE}`, 'gu')
+const ENCODED_LANGUAGE_SOURCE = new RegExp(`^${ENCODED_LANGUAGE}$`, 'u')
+const LANGUAGE_SUFFIX = String.raw`(?<![\p{Script=Latin}0-9_])${LANGUAGE_NAME}`
+const WESTERN_START = String.raw`(?:${WESTERN_PATTERN.source}|\.(?=[0-9])|${SOCIAL_PREFIX}|${NUMBER_PREFIX}|©(?=\p{Script=Latin}|[0-9]))`
+const WESTERN_END = String.raw`(?:${WESTERN_PATTERN.source}\p{M}*|${NUMBER_SUFFIX}|${LANGUAGE_SUFFIX}|[0-9\p{Script=Latin}][®™])`
+const STARTS_WITH_WESTERN = new RegExp(`^${WESTERN_START}`, 'u')
+const ENDS_WITH_WESTERN = new RegExp(`${WESTERN_END}$`, 'u')
+const ENCODED_QUANTITY_SUFFIX = `(?:${ENCODED_PERCENT}|${encodedSymbol('‰', 'permil')}|${encodedSymbol('°', 'deg')}|${encodedSymbol('℃')}|${encodedSymbol('℉')}|${ENCODED_CURRENCY})`
+const ENCODED_QUANTITY_SEPARATOR = `(?:${encodedSymbol('\u00a0', 'nbsp', 'NonBreakingSpace')}|${encodedSymbol('\u202f')})`
+const SOURCE_QUANTITY_SEPARATOR = `(?:${QUANTITY_SEPARATOR}|${ENCODED_QUANTITY_SEPARATOR})`
+const TRAILING_CURRENCY_AFTER_CJK = new RegExp(
+  `(?<=${CJK_BOUNDARY})(?:${CURRENCY}|${ENCODED_CURRENCY})${SOURCE_QUANTITY_SEPARATOR}?$`,
+  'u'
+)
+const MARKER = String.raw`(?:\*{1,3}|_{1,3}|~{1,2})`
+const LITERAL_QUANTITY_SUFFIX = String.raw`(?:${QUANTITY_SUFFIX}|${ENCODED_QUANTITY_SUFFIX})`
+const FORMATTED_QUANTITY_SUFFIX = String.raw`(?<quantityMarker>${MARKER})${LITERAL_QUANTITY_SUFFIX}\k<quantityMarker>`
+const FORMATTED_NUMBER = String.raw`(?<numberMarker>${MARKER})${SOURCE_SIGN}?${NUMBER}\k<numberMarker>`
+const ENCODED_NUMBER_PREFIX = String.raw`(?:${SOURCE_SIGN}?${ENCODED_CURRENCY}|${ENCODED_CURRENCY}${SOURCE_SIGN}?|${ENCODED_SIGN}${CURRENCY}?|${CURRENCY}${ENCODED_SIGN})`
+const SOURCE_QUANTITY_END = String.raw`(?:${QUANTITY_SEPARATOR}?(?:${ENCODED_QUANTITY_SUFFIX}|${FORMATTED_QUANTITY_SUFFIX})|${ENCODED_QUANTITY_SEPARATOR}${LITERAL_QUANTITY_SUFFIX})`
+const SOURCE_QUANTITY = String.raw`(?:${SIGN}?${NUMBER}${SOURCE_QUANTITY_END}(?![0-9])|${FORMATTED_NUMBER}${LITERAL_QUANTITY_SUFFIX}(?![0-9])|(?:${ENCODED_NUMBER_PREFIX}${SOURCE_QUANTITY_SEPARATOR}?|${CURRENCY}${SIGN}?${ENCODED_QUANTITY_SEPARATOR})${NUMBER}${LITERAL_QUANTITY_SUFFIX}?)`
+const SOURCE_QUANTITY_ATOM = new RegExp(String.raw`(?<![0-9]|[0-9][.,])${SOURCE_QUANTITY}`, 'gu')
+const SOURCE_QUANTITY_SOURCE = new RegExp(`^${SOURCE_QUANTITY}$`, 'u')
+const FORMATTED_SYMBOL = String.raw`(?:${SOCIAL_TOKEN}|${NUMBER}${QUANTITY_SEPARATOR}?${QUANTITY_SUFFIX}|${SIGN}${NUMBER}${QUANTITY_SUFFIX}?|${NUMBER_PREFIX}${QUANTITY_SEPARATOR}?${NUMBER}${QUANTITY_SUFFIX}?|${SOURCE_QUANTITY}|${LANGUAGE_NAME})`
+const FORMATTED_SYMBOL_LITERAL = String.raw`(?<marker>${MARKER})(?<body>${FORMATTED_SYMBOL})\k<marker>`
+const FORMATTED_SYMBOL_ATOM = new RegExp(String.raw`(?<![\\*_~])${FORMATTED_SYMBOL_LITERAL}(?![*_~])`, 'gu')
+const FORMATTED_SYMBOL_SOURCE = new RegExp(`^${FORMATTED_SYMBOL_LITERAL}$`, 'u')
+const STARTS_WITH_FORMATTED_SYMBOL = new RegExp(`^${FORMATTED_SYMBOL_LITERAL}(?![*_~])`, 'u')
+const ENDS_WITH_FORMATTED_SYMBOL = new RegExp(String.raw`(?<![\\*_~])${FORMATTED_SYMBOL_LITERAL}$`, 'u')
+const LEADING_QUANTITY_SUFFIX = new RegExp(
+  `^(?:${QUANTITY_SEPARATOR}|${ENCODED_QUANTITY_SEPARATOR})?${LITERAL_QUANTITY_SUFFIX}`,
+  'u'
+)
+const LEADING_VISIBLE_QUANTITY_SUFFIX = new RegExp(`^${QUANTITY_SEPARATOR}?${QUANTITY_SUFFIX}`, 'u')
+const QUANTITY_SUFFIX_ONLY = new RegExp(`^${QUANTITY_SUFFIX}$`, 'u')
 const SPACING_BOUNDARY = new RegExp(
-  `(?=(?:\\*\\*)?${WESTERN_PATTERN.source})(?<=${CJK_BOUNDARY})|(?=${CJK_PATTERN.source})(?<=${WESTERN_BOUNDARY})`,
+  `(?=(?:\\*\\*)?${WESTERN_START})(?<=${CJK_BOUNDARY})|(?=${CJK_PATTERN.source})(?<=${WESTERN_END})`,
   'gu'
 )
+
+function encodedSymbol(symbol: string, ...names: string[]): string {
+  const code = symbol.charCodeAt(0)
+  const decimal = code.toString(10)
+  const hex = code.toString(16)
+  const hexPattern = hex.replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`)
+  const references = [`#0{0,${7 - decimal.length}}${decimal}`, `#[xX]0{0,${6 - hex.length}}${hexPattern}`, ...names]
+  const reference = `&(?:${references.join('|')});`
+  return code < 128 ? String.raw`(?:\\\x${hex}|${reference})` : reference
+}
 
 export function normalizeZhMarkdownTextSpacing(markdown: string): string {
   if (!markdown || (!CJK_PATTERN.test(markdown) && !markdown.includes('&#'))) {
@@ -101,13 +185,14 @@ export function normalizeZhMarkdownTextSpacing(markdown: string): string {
 
     const spaced = applyOffsetEdits(markdown, edits)
     const spacedTree = parsePostProcessingMarkdown(spaced)
-    const originalStructure = markdownStructure(root)
-    if (markdownStructure(spacedTree) === originalStructure) return spaced
+    if (hasSameSpacingStructure(root, spacedTree, markdown, spaced)) return spaced
 
-    const safeEdits = keepEditsInUnchangedBlocks(root.children, spacedTree.children, edits)
+    const safeEdits = keepEditsInUnchangedBlocks(root.children, spacedTree.children, edits, markdown, spaced)
     if (safeEdits.length === 0 || safeEdits.length === edits.length) return markdown
     const safeSpacing = applyOffsetEdits(markdown, safeEdits)
-    return markdownStructure(parsePostProcessingMarkdown(safeSpacing)) === originalStructure ? safeSpacing : markdown
+    return hasSameSpacingStructure(root, parsePostProcessingMarkdown(safeSpacing), markdown, safeSpacing)
+      ? safeSpacing
+      : markdown
   } catch {
     return markdown
   }
@@ -116,7 +201,9 @@ export function normalizeZhMarkdownTextSpacing(markdown: string): string {
 function keepEditsInUnchangedBlocks(
   originalBlocks: MarkdownNode[],
   spacedBlocks: MarkdownNode[],
-  edits: OffsetEdit[]
+  edits: OffsetEdit[],
+  originalSource: string,
+  spacedSource: string
 ): OffsetEdit[] {
   const spacedByStart = new Map(spacedBlocks.map((block) => [block.position?.start?.offset, block]))
   const accepted: OffsetEdit[] = []
@@ -135,12 +222,24 @@ function keepEditsInUnchangedBlocks(
     if (
       editIndex > firstEdit &&
       spacedBlock?.position?.end?.offset === range.end + shift &&
-      markdownStructure(block) === markdownStructure(spacedBlock)
+      hasSameSpacingStructure(block, spacedBlock, originalSource, spacedSource)
     ) {
       for (let index = firstEdit; index < editIndex; index++) accepted.push(edits[index])
     }
   }
   return accepted
+}
+
+function hasSameSpacingStructure(
+  original: MarkdownNode,
+  spaced: MarkdownNode,
+  originalSource: string,
+  spacedSource: string
+): boolean {
+  return (
+    markdownStructure(original) === markdownStructure(spaced) ||
+    markdownStructure(original, originalSource) === markdownStructure(spaced, spacedSource)
+  )
 }
 
 function hasFragmentLinks(node: MarkdownNode): boolean {
@@ -151,12 +250,13 @@ function hasFragmentLinks(node: MarkdownNode): boolean {
   )
 }
 
-function markdownStructure(node: MarkdownNode): string {
+function markdownStructure(node: MarkdownNode, source?: string): string {
   return JSON.stringify(node, function (key, value) {
     if (key === 'position' || key === 'data') return undefined
     if (key === 'children') {
       const children: MarkdownNode[] = []
-      for (const child of value as MarkdownNode[]) {
+      for (const originalChild of value as MarkdownNode[]) {
+        const child = preserveFormattedSymbolSpelling(originalChild, source)
         if (child.type !== 'text') {
           children.push(child)
           continue
@@ -173,6 +273,22 @@ function markdownStructure(node: MarkdownNode): string {
     }
     return key === 'value' && this.type === 'text' ? (value as string).replaceAll(' ', '') : value
   })
+}
+
+function preserveFormattedSymbolSpelling(node: MarkdownNode, source?: string): MarkdownNode {
+  if (source !== undefined && node.type && EMPHASIS_TYPES.has(node.type)) {
+    const range = getNodeRange(node)
+    const raw = range && source.slice(range.start, range.end)
+    if (raw && FORMATTED_SYMBOL_SOURCE.test(raw)) {
+      // An isolated symbol token can begin rendering as formatting when its outer spacings are added.
+      const value = raw.replaceAll(
+        ESCAPED_MARKDOWN_TEXT_PATTERN,
+        (match: string, escaped?: string) => escaped ?? decodeMarkdownCharacterReference(match)
+      )
+      return { type: 'text', value }
+    }
+  }
+  return node
 }
 
 function collectContainerSpacingEdits(
@@ -233,8 +349,8 @@ function buildSpacedCompositeUnit(
     const raw = markdown.slice(nodeRange.start, nodeRange.end)
     return {
       end: nodeRange.end,
-      firstVisible: findFirstVisibleChar(raw),
-      lastVisible: findLastVisibleChar(raw),
+      firstVisible: findFirstTextBoundary(raw),
+      lastVisible: findLastTextBoundary(raw),
       raw,
       start: nodeRange.start,
       visibleText: raw
@@ -243,18 +359,50 @@ function buildSpacedCompositeUnit(
 
   let raw = ''
   let cursor = nodeRange.start
+  let lastVisible: SpacingBoundary = null
   let previousVisibleUnit: InlineSpacingUnit | null = null
 
-  for (const childUnit of childUnits) {
+  for (const unit of childUnits) {
+    let childUnit = unit
+    const gap = markdown.slice(cursor, childUnit.start)
     if (cursor <= childUnit.start) {
-      const gap = markdown.slice(cursor, childUnit.start)
       raw += isProtectedOffsetRange(cursor - 1, childUnit.start + 1, protectedRanges)
         ? gap
         : normalizeInlineSlotGap(gap, previousVisibleUnit, childUnit)
     }
 
+    if (
+      childUnit.start === cursor &&
+      previousVisibleUnit?.end === cursor &&
+      STARTS_WITH_NUMBER.test(childUnit.visibleText)
+    ) {
+      const currency = TRAILING_CURRENCY_AFTER_CJK.exec(previousVisibleUnit.raw)?.[0]
+      if (currency && !isProtectedOffsetRange(cursor - currency.length - 1, cursor + 1, protectedRanges)) {
+        raw = `${raw.slice(0, -currency.length)} ${currency}`
+      }
+    }
+
+    if (childUnit.start === cursor && previousVisibleUnit && /[0-9]$/u.test(previousVisibleUnit.visibleText)) {
+      const suffix = LEADING_QUANTITY_SUFFIX.exec(childUnit.raw)?.[0]
+      if (suffix && !isProtectedOffsetRange(cursor - 1, cursor + suffix.length + 1, protectedRanges)) {
+        const rest = childUnit.raw.slice(suffix.length)
+        const visibleSuffix = LEADING_VISIBLE_QUANTITY_SUFFIX.exec(childUnit.visibleText)?.[0]
+        const restVisible = visibleSuffix ? childUnit.visibleText.slice(visibleSuffix.length) : ''
+        if (STARTS_WITH_CJK.test(rest) || (rest.startsWith('&') && STARTS_WITH_CJK.test(restVisible))) {
+          childUnit = { ...childUnit, raw: `${suffix} ${rest}` }
+        } else if (!rest) {
+          childUnit = { ...childUnit, lastVisible: 'western' }
+        }
+      } else if (
+        QUANTITY_SUFFIX_ONLY.test(childUnit.visibleText) &&
+        !isProtectedOffsetRange(cursor - 1, childUnit.end, protectedRanges)
+      ) {
+        childUnit = { ...childUnit, lastVisible: 'western' }
+      }
+    }
     raw += childUnit.raw
     cursor = childUnit.end
+    lastVisible = childUnit.lastVisible ?? lastVisible
 
     if (childUnit.firstVisible) previousVisibleUnit = childUnit
     else if (endsWithWhitespace(childUnit.raw) || /^<br\b[^>]*>$/iu.test(childUnit.raw)) previousVisibleUnit = null
@@ -264,13 +412,20 @@ function buildSpacedCompositeUnit(
     raw += markdown.slice(cursor, nodeRange.end)
   }
 
+  const visibleText = childUnits.map((childUnit) => childUnit.visibleText).join('')
+  const hasDelimitedLabel =
+    node.type && (EMPHASIS_TYPES.has(node.type) || node.type === 'link' || node.type === 'linkReference')
+  if (hasDelimitedLabel && isCjkSocialToken(visibleText)) {
+    lastVisible = 'delimited-cjk-social'
+  }
+
   return {
     end: nodeRange.end,
     firstVisible: findFirstVisibleChild(childUnits),
-    lastVisible: findLastVisibleChild(childUnits),
+    lastVisible,
     raw,
     start: nodeRange.start,
-    visibleText: childUnits.map((childUnit) => childUnit.visibleText).join('')
+    visibleText
   }
 }
 
@@ -350,11 +505,11 @@ function buildTextSpacingUnit(
     }))
   const spaced = normalizeTextSpacingWithAtoms(raw, localRanges, markdown[nodeRange.start - 1])
 
-  const visible = node.value && raw.includes('&') ? node.value : spaced
+  const visible = node.value && /[&\\]/u.test(raw) ? node.value : spaced
   return {
     end: nodeRange.end,
-    firstVisible: findFirstVisibleChar(visible),
-    lastVisible: findLastVisibleChar(visible),
+    firstVisible: findFirstTextBoundary(visible),
+    lastVisible: findLastTextBoundary(visible),
     raw: spaced,
     start: nodeRange.start,
     visibleText: visible
@@ -415,6 +570,7 @@ function normalizeInlineSlotGap(gap: string, leftUnit: InlineSpacingUnit | null,
   }
 
   if (gap) return gap
+  if (leftUnit && /^\$[0-9][^$]*\$$/u.test(leftUnit.raw) && /^[0-9]/u.test(rightUnit.raw)) return gap
 
   if (
     leftUnit &&
@@ -429,10 +585,11 @@ function normalizeInlineSlotGap(gap: string, leftUnit: InlineSpacingUnit | null,
   return shouldInsertSpaceBetween(leftVisible, rightVisible) ? ' ' : gap
 }
 
-function shouldInsertSpaceBetween(leftVisible: string, rightVisible: string): boolean {
+function shouldInsertSpaceBetween(leftVisible: SpacingBoundary, rightVisible: SpacingBoundary): boolean {
   return (
-    (CJK_PATTERN.test(leftVisible) && WESTERN_PATTERN.test(rightVisible)) ||
-    (WESTERN_PATTERN.test(leftVisible) && CJK_PATTERN.test(rightVisible))
+    (leftVisible === 'cjk' && rightVisible === 'western') ||
+    (leftVisible === 'western' && rightVisible === 'cjk') ||
+    (leftVisible === 'delimited-cjk-social' && (rightVisible === 'cjk' || rightVisible === 'western'))
   )
 }
 
@@ -462,7 +619,7 @@ function normalizeRanges(ranges: ProtectedRange[]): ProtectedRange[] {
 
   for (const range of sortedRanges) {
     const lastRange = mergedRanges[mergedRanges.length - 1]
-    if (!lastRange || range.start > lastRange.end) {
+    if (!lastRange || range.start >= lastRange.end) {
       mergedRanges.push({ ...range })
       continue
     }
@@ -551,6 +708,11 @@ function collectTextAtomRanges(text: string, preceding?: string): ProtectedRange
     SLASH_COMPOUND_PATTERN,
     FILE_EXTENSION_PATTERN,
     HYPHENATED_IDENTIFIER_PATTERN,
+    SOCIAL_ATOM,
+    ENCODED_SIGNED_EXPRESSION_ATOM,
+    SOURCE_QUANTITY_ATOM,
+    ENCODED_LANGUAGE_ATOM,
+    FORMATTED_SYMBOL_ATOM,
     CHARACTER_REFERENCE_PATTERN
   ].flatMap((pattern) => {
     const ranges: ProtectedRange[] = []
@@ -575,26 +737,48 @@ function collectTextAtomRanges(text: string, preceding?: string): ProtectedRange
 function buildMutableTextToken(raw: string): TextSpacingToken {
   const spaced = raw.replace(SPACING_BOUNDARY, ' ')
   return {
-    firstVisible: findFirstVisibleChar(spaced),
-    lastVisible: findLastVisibleChar(spaced),
+    firstVisible: findFirstTextBoundary(spaced),
+    lastVisible: findLastTextBoundary(spaced),
     raw: spaced,
     visibleText: spaced
   }
 }
 
 function buildAtomTextToken(raw: string): TextSpacingToken {
+  if (ENCODED_SIGNED_EXPRESSION_SOURCE.test(raw)) {
+    return { raw, firstVisible: 'other', lastVisible: findLastTextBoundary(raw), visibleText: raw }
+  }
+
+  const formattedBody = FORMATTED_SYMBOL_SOURCE.exec(raw)?.groups?.body
+  if (SOURCE_QUANTITY_SOURCE.test(raw) || ENCODED_LANGUAGE_SOURCE.test(raw) || formattedBody) {
+    return {
+      raw,
+      firstVisible: 'western',
+      lastVisible: formattedBody && isCjkSocialToken(formattedBody) ? 'delimited-cjk-social' : 'western',
+      visibleText: raw
+    }
+  }
+
+  if (SOCIAL_TOKEN_SOURCE.test(raw)) {
+    return { raw, firstVisible: 'western', lastVisible: findLastTextBoundary(raw), visibleText: raw }
+  }
+
   if (raw.startsWith('&') && raw.endsWith(';')) {
     const visibleText = decodeMarkdownCharacterReference(raw)
     if (visibleText !== raw) {
       return {
-        firstVisible: findFirstVisibleChar(visibleText),
-        lastVisible: findLastVisibleChar(visibleText),
+        firstVisible: findFirstTextBoundary(visibleText),
+        lastVisible: findLastTextBoundary(visibleText),
         raw,
         visibleText
       }
     }
   }
   return buildTextSpacingToken(raw, raw)
+}
+
+function isCjkSocialToken(text: string): boolean {
+  return CJK_PATTERN.test(text) && SOCIAL_TOKEN_SOURCE.test(text)
 }
 
 function buildTextSpacingToken(raw: string, visibleText: string): TextSpacingToken {
@@ -716,36 +900,43 @@ function isProtectedOffsetRange(start: number, end: number, protectedRanges: Pro
   return protectedRanges.some((range) => start < range.end && end > range.start)
 }
 
-function findFirstVisibleChar(text: string): string | null {
-  return text.match(/\S/u)?.[0] ?? null
+function classifyVisibleChar(char: string | undefined): SpacingBoundary {
+  if (!char) return null
+  if (CJK_PATTERN.test(char)) return 'cjk'
+  return WESTERN_PATTERN.test(char) ? 'western' : 'other'
 }
 
-function findLastVisibleChar(text: string): string | null {
-  return text.match(/([^\s\p{M}])\p{M}*\s*$/u)?.[1] ?? null
+function findFirstTextBoundary(text: string): SpacingBoundary {
+  const trimmed = text.trimStart()
+  if (STARTS_WITH_WESTERN.test(trimmed) || STARTS_WITH_FORMATTED_SYMBOL.test(trimmed)) return 'western'
+  return classifyVisibleChar(text.match(/\S/u)?.[0])
 }
 
-function findFirstAtomBoundaryChar(text: string): string | null {
-  return text.match(SEMANTIC_CHARACTER)?.[0] ?? findFirstVisibleChar(text)
+function findLastTextBoundary(text: string): SpacingBoundary {
+  const trimmed = text.trimEnd()
+  if (
+    ENDS_WITH_WESTERN.test(trimmed) ||
+    ENDS_WITH_FORMATTED_SYMBOL.test(trimmed) ||
+    ENDS_WITH_LATIN_SOCIAL.test(trimmed)
+  ) {
+    return 'western'
+  }
+  return classifyVisibleChar(text.match(/([^\s\p{M}])\p{M}*\s*$/u)?.[1])
 }
 
-function findLastAtomBoundaryChar(text: string): string | null {
-  return text.match(SEMANTIC_CHARACTERS)?.at(-1) ?? findLastVisibleChar(text)
+function findFirstAtomBoundaryChar(text: string): SpacingBoundary {
+  const boundary = findFirstTextBoundary(text)
+  return boundary === 'western' ? boundary : (classifyVisibleChar(text.match(SEMANTIC_CHARACTER)?.[0]) ?? boundary)
 }
 
-function findFirstVisibleChild(units: InlineSpacingUnit[]): string | null {
+function findLastAtomBoundaryChar(text: string): SpacingBoundary {
+  return classifyVisibleChar(text.match(SEMANTIC_CHARACTERS)?.at(-1)) ?? findLastTextBoundary(text)
+}
+
+function findFirstVisibleChild(units: InlineSpacingUnit[]): SpacingBoundary {
   for (const unit of units) {
     if (unit.firstVisible) {
       return unit.firstVisible
-    }
-  }
-
-  return null
-}
-
-function findLastVisibleChild(units: InlineSpacingUnit[]): string | null {
-  for (let index = units.length - 1; index >= 0; index -= 1) {
-    if (units[index].lastVisible) {
-      return units[index].lastVisible
     }
   }
 
