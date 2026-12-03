@@ -31,7 +31,11 @@ function inScope(file, directory) {
 }
 
 function createBuildCache(directory, root = process.cwd()) {
-  const disabled = { enabled: false, run: (_name, _groups, _outputs, action) => action() }
+  const disabled = {
+    enabled: false,
+    run: (_name, _groups, _outputs, action) => action(),
+    runBatch: (stages, action) => action(stages.map(({ name }) => name))
+  }
   if (!directory) return disabled
   const git = (...args) =>
     execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
@@ -40,25 +44,15 @@ function createBuildCache(directory, root = process.cwd()) {
   let tree
   let environment
   try {
-    const ignored = git(
-      'ls-files',
-      '-z',
-      '--others',
-      '--ignored',
-      '--exclude-standard',
-      '--directory',
-      '--',
-      ...scopedRoots,
-      'build',
-      'scripts'
-    )
+    const ignored = git('ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory')
     const localInput = ignored.find((file) => {
       if (file === 'resources/binaries/' || file === 'native/external-app/build/' || generatedDirectory.test(file))
         return false
-      if (!workspaceDirectory.test(file)) return true
-      return !fs
-        .readdirSync(path.join(root, file), { withFileTypes: true })
-        .every((entry) => entry.isDirectory() && generatedDirectory.test(`${file}${entry.name}/`))
+      if (workspaceDirectory.test(file))
+        return !fs
+          .readdirSync(path.join(root, file), { withFileTypes: true })
+          .every((entry) => entry.isDirectory() && generatedDirectory.test(`${file}${entry.name}/`))
+      return !file.startsWith('.') && !['dist/', 'out/', 'node_modules/'].includes(file) && !file.endsWith('.log')
     })
     if (localInput) {
       console.log(`[build-cache] Bypassed due to ignored build input: ${localInput}`)
@@ -108,67 +102,74 @@ function createBuildCache(directory, root = process.cwd()) {
   }
 
   const sourceKeys = new Map()
-  const topology = digest(JSON.stringify(tree.map(([file]) => file)))
 
-  return {
-    enabled: true,
-    run(name, groups, outputs, action, { key: variant, inputs: generated = [], trackTopology = false } = {}) {
-      const groupKey = JSON.stringify(groups)
-      if (!sourceKeys.has(groupKey)) {
-        const inputs = tree.filter(
-          ([file]) => !scopedRoots.some((scope) => inScope(file, scope)) || groups.some((scope) => inScope(file, scope))
-        )
-        sourceKeys.set(groupKey, digest(JSON.stringify(inputs)))
-      }
-      let key
-      try {
-        key = digest(
-          JSON.stringify([
-            environment,
-            sourceKeys.get(groupKey),
-            outputs,
-            variant,
-            inventory(generated),
-            trackTopology ? topology : null
-          ])
-        )
-      } catch {
-        console.log(`[build-cache] ${name}: bypassed because a generated input could not be verified`)
-        return action()
-      }
-      const manifest = path.join(directory, `${name}.json`)
+  function prepare(name, groups, outputs, { key: variant, inputs: generated = [] } = {}) {
+    const groupKey = JSON.stringify(groups)
+    if (!sourceKeys.has(groupKey)) {
+      const inputs = tree.filter(
+        ([file]) => !scopedRoots.some((scope) => inScope(file, scope)) || groups.some((scope) => inScope(file, scope))
+      )
+      sourceKeys.set(groupKey, digest(JSON.stringify(inputs)))
+    }
+    const manifest = path.join(directory, `${name}.json`)
+    let key
+    try {
+      key = digest(JSON.stringify([environment, sourceKeys.get(groupKey), outputs, variant, inventory(generated)]))
+    } catch {
+      console.log(`[build-cache] ${name}: bypassed because a generated input could not be verified`)
+    }
+    if (key) {
       try {
         const saved = JSON.parse(fs.readFileSync(manifest, 'utf8'))
         if (saved.key === key && saved.outputs === inventory(outputs)) {
           console.log(`[build-cache] ${name}: hit`)
-          return true
+          return
         }
       } catch {
         // Missing, invalid or unreadable output is a cache miss.
       }
-      console.log(`[build-cache] ${name}: miss`)
+    }
+    console.log(`[build-cache] ${name}: miss`)
+    try {
+      fs.rmSync(manifest, { force: true })
+    } catch {
+      key = undefined
+    }
+    return { name, key, manifest, outputs }
+  }
+
+  function record({ name, key, manifest, outputs }) {
+    if (!key) return
+    const temporary = `${manifest}.${randomUUID()}.tmp`
+    try {
+      const verified = inventory(outputs)
+      fs.mkdirSync(directory, { recursive: true })
+      fs.writeFileSync(temporary, JSON.stringify({ key, outputs: verified }))
+      fs.renameSync(temporary, manifest)
+    } catch (error) {
+      console.log(`[build-cache] ${name}: results left uncached (${error.code || 'output inventory failed'})`)
       try {
-        fs.rmSync(manifest, { force: true })
+        fs.rmSync(temporary, { force: true })
       } catch {
-        return action()
+        // The uniquely named temporary file will never be read as a cache entry.
       }
+    }
+  }
+
+  return {
+    enabled: true,
+    run(name, groups, outputs, action, options) {
+      const stage = prepare(name, groups, outputs, options)
+      if (!stage) return true
       const result = action()
-      if (result === false) return
-      const temporary = `${manifest}.${randomUUID()}.tmp`
-      try {
-        const verified = inventory(outputs)
-        fs.mkdirSync(directory, { recursive: true })
-        fs.writeFileSync(temporary, JSON.stringify({ key, outputs: verified }))
-        fs.renameSync(temporary, manifest)
-      } catch (error) {
-        console.log(`[build-cache] ${name}: results left uncached (${error.code || 'output inventory failed'})`)
-        try {
-          fs.rmSync(temporary, { force: true })
-        } catch {
-          // The uniquely named temporary file will never be read as a cache entry.
-        }
-      }
+      if (result !== false) record(stage)
       return result
+    },
+    runBatch(stages, action) {
+      const misses = stages.map(({ name, groups, outputs }) => prepare(name, groups, outputs)).filter(Boolean)
+      if (!misses.length) return
+      action(misses.map(({ name }) => name))
+      for (const stage of misses) record(stage)
     }
   }
 }

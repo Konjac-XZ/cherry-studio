@@ -193,10 +193,11 @@ $discovery = @(
     "function Read-Checkout { ${function:Read-Checkout} }"
     "`$base = Read-Checkout '$BuildRoot'"
     "`$hasCommit = `$base -and (('$head' | git -C (Join-Path '$BuildRoot' 'repo') cat-file '--batch-check=%(objecttype)') -eq 'commit')"
+    "`$shallow = `$base -and !`$hasCommit -and ((git -C (Join-Path '$BuildRoot' 'repo') rev-parse --is-shallow-repository) -eq 'true')"
     "`$freeGiB = [Math]::Round((Get-PSDrive -Name '$($BuildRoot.Substring(0, 1))').Free / 1GB, 2)"
     "`$runDirectory = Join-Path '$BuildRoot' '$runName'"
     'New-Item -ItemType Directory -Path $runDirectory | Out-Null'
-    '@{ computer = $env:COMPUTERNAME; base = $base; hasCommit = $hasCommit; directory = $runDirectory; freeGiB = $freeGiB } | ConvertTo-Json -Compress'
+    '@{ computer = $env:COMPUTERNAME; base = $base; hasCommit = $hasCommit; shallow = $shallow; directory = $runDirectory; freeGiB = $freeGiB } | ConvertTo-Json -Compress'
 ) -join "`n"
 $remote = Invoke-RemotePowerShell $discovery | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or !$remote.directory) { throw 'Could not discover an idle build checkout.' }
@@ -219,9 +220,9 @@ try {
     $transfer = @($PSCommandPath)
     if ($remote.base -ne $head -and !$remote.hasCommit) {
         $range = @('HEAD')
-        if ($remote.base) {
-            & git merge-base --is-ancestor $remote.base $head
-            if ($LASTEXITCODE -eq 0) { $range += "^$($remote.base)" }
+        if ($remote.base -and !$remote.shallow -and (($remote.base | git cat-file '--batch-check=%(objecttype)') -eq 'commit')) {
+            $common = git merge-base $remote.base $head
+            if ($LASTEXITCODE -eq 0 -and $common -match '^[0-9a-f]{40}$') { $range += "^$common" }
         }
         & git bundle create $bundle @range
         if ($LASTEXITCODE -ne 0) { throw 'Could not create Git bundle.' }

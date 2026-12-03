@@ -122,19 +122,21 @@ function inspectArtifact(artifact) {
   throw new Error('Expected a Windows x64 PE binary')
 }
 
+function hasCustomNativeEnvironment(env) {
+  // Compiler and header overrides can reference files outside the standard toolchain.
+  return Object.entries(env).some(
+    ([name, value]) =>
+      value &&
+      /^(?:_?CL_?|_?LINK_?|INCLUDE|LIB(?:PATH)?|VSCMD_ARG_TGT_ARCH|GYP_.*|npm_(?:package_)?config_(?:node_gyp_)?(?:nodedir|dist_?url|msvs_version|sqlite3|force_build))$/i.test(
+        name
+      )
+  )
+}
+
 function createWindowsTestNativeCache() {
   const root = process.env.CHERRY_WINDOWS_BUILD_CACHE
   if (!root || process.platform !== 'win32' || process.arch !== 'x64') return null
-  // Custom compiler flags and header/SDK overrides can reference files outside the standard toolchain.
-  if (
-    Object.entries(process.env).some(
-      ([name, value]) =>
-        value &&
-        /^(?:_?CL_?$|_?LINK_?$|INCLUDE$|LIB(?:PATH)?$|VSCMD_ARG_TGT_ARCH$|GYP_|npm_(?:package_)?config_(?:node_gyp_)?(?:nodedir|dist_?url|msvs_version|sqlite3|force_build)$)/i.test(
-          name
-        )
-    )
-  ) {
+  if (hasCustomNativeEnvironment(process.env)) {
     console.log('[windows-test-native] bypassing cache with a custom compiler environment')
     return null
   }
@@ -183,4 +185,4 @@ function createWindowsTestNativeCache() {
   }
 }
 
-module.exports = { createWindowsTestNativeCache, sqliteNativeInputs, writePrivateArtifact }
+module.exports = { createWindowsTestNativeCache, hasCustomNativeEnvironment, sqliteNativeInputs, writePrivateArtifact }

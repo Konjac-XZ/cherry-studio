@@ -209,7 +209,9 @@ export default defineConfig({
         apply: 'build',
         buildStart() {
           for (const file of externalAppSources) this.addWatchFile(file)
-          if (process.env.CHERRY_RELEASE_JS_ONLY !== 'true') buildExternalApp()
+          // The Windows test installer excludes resources/binaries.
+          const windowsTest = process.platform === 'win32' && process.env.CHERRY_WINDOWS_TEST_BUILD === '1'
+          if (!windowsTest && process.env.CHERRY_RELEASE_JS_ONLY !== 'true') buildExternalApp()
         }
       },
       chunkExportGuardPlugin(),

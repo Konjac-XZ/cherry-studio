@@ -6,9 +6,12 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { createBuildCache } = createRequire(import.meta.url)('../build-win-x64-cache.js')
+const require = createRequire(import.meta.url)
+const { createBuildCache } = require('../build-win-x64-cache.js')
+const { hasCustomNativeEnvironment } = require('../packaging/windows-test-native-cache.js')
 let repo: string
 let cache: string
+let sandbox: string
 
 function put(file: string, value: string) {
   writeFileSync(join(repo, file), value)
@@ -37,12 +40,14 @@ function run(action: () => void | false) {
 }
 
 beforeEach(() => {
-  repo = mkdtempSync(join(tmpdir(), 'cherry-build-cache-'))
-  cache = join(repo, 'cache')
+  sandbox = mkdtempSync(join(tmpdir(), 'cherry-build-cache-'))
+  repo = join(sandbox, 'repo')
+  cache = join(sandbox, 'cache')
+  mkdirSync(repo)
   git('init', '--template=')
   for (const directory of ['src/main', 'src/shared', 'src/renderer', 'out/main'])
     mkdirSync(join(repo, directory), { recursive: true })
-  put('.gitignore', '/out/\n/cache/\n/src/local.ts\n')
+  put('.gitignore', '/out/\n/src/local.ts\n/mcp_server/\n')
   put('src/main/main.ts', 'export const main = 1')
   put('src/shared/shared.ts', 'export const shared = 1')
   put('src/renderer/view.ts', 'export const view = 1')
@@ -51,7 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  rmSync(repo, { recursive: true })
+  rmSync(sandbox, { recursive: true })
 })
 
 describe('Windows build component cache', () => {
@@ -94,6 +99,15 @@ describe('Windows build component cache', () => {
     expect(build).toHaveBeenCalledTimes(2)
   })
 
+  it('bypasses caches when an ignored directory can be included in the installer', () => {
+    const build = compile()
+    run(build)
+    mkdirSync(join(repo, 'mcp_server'))
+    put('mcp_server/local.js', 'local output')
+    run(build)
+    expect(build).toHaveBeenCalledTimes(2)
+  })
+
   it('ignores SSH connection metadata but invalidates on build environment changes', () => {
     const build = compile()
     vi.stubEnv('SSH_CONNECTION', 'session-a')
@@ -107,13 +121,13 @@ describe('Windows build component cache', () => {
     expect(build).toHaveBeenCalledTimes(2)
   })
 
-  it('can reuse workspace outputs on renderer file additions while checking bundle topology', () => {
+  it('reuses workspace and main outputs on renderer file additions', () => {
     const workspace = vi.fn(() => put('out/main/workspace.js', 'checked'))
     const electron = vi.fn(() => put('out/main/main.js', 'compiled'))
     const build = () => {
       const session = createBuildCache(cache, repo)
       session.run('workspace', ['packages'], ['out/main/workspace.js'], workspace)
-      session.run('bundle', ['src/main'], ['out/main/main.js'], electron, { trackTopology: true })
+      session.run('bundle', ['src/main'], ['out/main/main.js'], electron)
     }
 
     build()
@@ -121,6 +135,37 @@ describe('Windows build component cache', () => {
     commit()
     build()
     expect(workspace).toHaveBeenCalledTimes(1)
-    expect(electron).toHaveBeenCalledTimes(2)
+    expect(electron).toHaveBeenCalledTimes(1)
   })
+
+  it('rebuilds a changed workspace and its consumers in one batch', () => {
+    const stages = [
+      { name: 'a', groups: ['packages/a'], outputs: ['out/main/a.js'] },
+      { name: 'b', groups: ['packages/b', 'packages/a'], outputs: ['out/main/b.js'] },
+      { name: 'c', groups: ['packages/c'], outputs: ['out/main/c.js'] }
+    ]
+    for (const { name } of stages) {
+      mkdirSync(join(repo, 'packages', name), { recursive: true })
+      put(`packages/${name}/index.ts`, 'initial')
+    }
+    commit()
+    const build = vi.fn((names: string[]) => {
+      for (const name of names) put(`out/main/${name}.js`, 'compiled')
+    })
+    createBuildCache(cache, repo).runBatch(stages, build)
+    expect(build).toHaveBeenLastCalledWith(['a', 'b', 'c'])
+
+    put('packages/a/index.ts', 'updated')
+    commit()
+    createBuildCache(cache, repo).runBatch(stages, build)
+    expect(build).toHaveBeenLastCalledWith(['a', 'b'])
+    createBuildCache(cache, repo).runBatch(stages, build)
+    expect(build).toHaveBeenCalledTimes(2)
+  })
+})
+
+it('bypasses the Windows native cache when GYP parameters are overridden', () => {
+  expect(hasCustomNativeEnvironment({ GYP_DEFINES: 'sqlite_enable_fts5=0' })).toBe(true)
+  expect(hasCustomNativeEnvironment({ gyp_msvs_version: '2022' })).toBe(true)
+  expect(hasCustomNativeEnvironment({ GYP_DEFINES: '', NODE_ENV: 'production' })).toBe(false)
 })

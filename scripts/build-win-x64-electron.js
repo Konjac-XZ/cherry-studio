@@ -1,6 +1,8 @@
 const { existsSync, mkdirSync, rmSync } = require('node:fs')
 const path = require('node:path')
 
+const { scripts } = require('../package.json')
+
 const dotenvFiles = ['.env', '.env.local', '.env.production', '.env.production.local']
 const appInputs = ['packages', 'resources', 'src/shared', 'native', 'public', 'build', 'tests', 'migrations', 'config']
 const targets = [
@@ -14,6 +16,9 @@ const targets = [
 function compileElectron(run, env, cache) {
   if (
     !cache ||
+    scripts['build:utility-process'] !==
+      'electron-vite build --config electron.vite.entries.config.ts && pnpm build:pi-acp' ||
+    scripts['build:pi-acp'] !== 'electron-vite build --config electron.vite.pi.config.ts' ||
     dotenvFiles.some((file) => existsSync(file)) ||
     env.SENTRY_SOURCE_MAP_UPLOAD === 'true' ||
     Object.keys(env).some((name) => name.startsWith('VISUALIZER_') && env[name])
@@ -47,8 +52,7 @@ function compileElectron(run, env, cache) {
       console.log(`[build:win:x64:test] Electron ${name} cache bypassed for undeclared inputs`)
       return false
     }
-    // App targets can gain module resolution candidates when new source files appear.
-    cache.run(`electron-${name}`, inputs, [output], build, { trackTopology: name !== 'pi-acp' })
+    cache.run(`electron-${name}`, inputs, [output], build)
   }
 }
 

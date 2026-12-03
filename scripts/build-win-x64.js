@@ -147,10 +147,7 @@ const nativeCache = cache.enabled && createWindowsTestNativeCache()
 if (nativeCache) {
   const hit = cache.run('installer', ['.'], [installer, 'dist/latest.yml', 'dist/win-unpacked'], packageInstaller, {
     key: [env.ELECTRON_BUILDER_COMPRESSION_LEVEL, nativeCache.toolchain],
-    inputs: [
-      'node_modules/.modules.yaml',
-      ...['main', 'preload', 'renderer', 'utility-process', 'pi-acp'].map((target) => `out/${target}`)
-    ]
+    inputs: ['node_modules/.modules.yaml', 'out']
   })
   if (hit) verifySqlite()
 } else packageInstaller()

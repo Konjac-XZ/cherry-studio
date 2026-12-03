@@ -9,7 +9,7 @@ function undeclaredInputGuard(groups: string[], report: string): Plugin {
   return {
     name: 'cherry-windows-build-inputs',
     generateBundle() {
-      for (const id of this.getModuleIds()) {
+      for (const id of new Set([...this.getModuleIds(), ...this.getWatchFiles()])) {
         const filename = id.split('?')[0]
         if (!isAbsolute(filename)) continue
 
@@ -44,19 +44,10 @@ export default defineConfig(async (): Promise<UserConfig> => {
   const selected = config[type]
   if (!selected) throw new Error(`Missing Electron Vite configuration for ${target}`)
 
-  const plugins = selected.plugins ?? []
-  // The unsigned Windows installer excludes resources/binaries, including this addon.
-  const skipExternalApp = target === 'main' && process.env.CHERRY_WINDOWS_TEST_BUILD === '1'
-
   return {
     [type]: {
       ...selected,
-      plugins: [
-        ...plugins.filter(
-          (plugin) => !(skipExternalApp && plugin && 'name' in plugin && plugin.name === 'cherry-external-app')
-        ),
-        undeclaredInputGuard(groups, report)
-      ],
+      plugins: [...(selected.plugins ?? []), undeclaredInputGuard(groups, report)],
       worker: {
         ...selected.worker,
         plugins: () => [...(selected.worker?.plugins?.() ?? []), undeclaredInputGuard(groups, report)]

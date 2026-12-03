@@ -26,9 +26,27 @@ const workspaces = new Map(
     speechDirectory
   ].map((directory) => {
     const manifest = readPackage(directory)
-    return [manifest.name, { directory, scripts: manifest.scripts }]
+    const dependencies = Object.keys({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.optionalDependencies,
+      ...manifest.peerDependencies
+    })
+    return [manifest.name, { directory, scripts: manifest.scripts, dependencies }]
   })
 )
+
+function inputsForWorkspace(name) {
+  const pending = [name]
+  const inputs = new Set()
+  for (const dependency of pending) {
+    const workspace = workspaces.get(dependency)
+    if (!workspace || inputs.has(workspace.directory)) continue
+    inputs.add(workspace.directory)
+    pending.push(...workspace.dependencies)
+  }
+  return [...inputs].sort()
+}
 
 function prepareWorkspace(run, env, cache) {
   const prepare = () =>
@@ -42,35 +60,49 @@ function prepareWorkspace(run, env, cache) {
     'pnpm run build:agent-runtimes',
     ...postinstallPackages.map((name) => `pnpm --filter ${name} build`)
   ].join(' && ')
+  const knownPostinstall = `import { execSync } from 'node:child_process'
+
+if (process.env.VALIDATION_SKIP_WORKSPACE_BUILD !== 'true') {
+  execSync(
+    '${command}',
+    { stdio: 'inherit' }
+  )
+}`
   if (
     scripts.postinstall !== 'node scripts/validation/postinstall.mjs' ||
     scripts['build:agent-runtimes'] !==
       'pnpm --filter "@cherrystudio/agent-runtime*" --filter @cherrystudio/agent-behavior run build' ||
-    !postinstall.includes(`'${command}'`)
+    postinstall.replace(/\r\n/g, '\n').trim() !== knownPostinstall
   )
     return prepare()
 
-  const outputs = []
-  for (const [name, { directory }] of workspaces) {
+  const stages = []
+  const packageForStage = new Map()
+  for (const [name, { directory, scripts: packageScripts }] of workspaces) {
     if (
       name.startsWith('@cherrystudio/agent-runtime') ||
       name === '@cherrystudio/agent-behavior' ||
       postinstallPackages.includes(name)
     ) {
+      if (!/^@cherrystudio\/[a-z0-9-]+$/.test(name)) return prepare()
+      if (!packageScripts?.build) continue
       const output = `${directory}/dist`
-      outputs.push(directory === speechDirectory ? { path: output, exclude: 'native' } : output)
+      const stage = `workspace-${name.split('/')[1]}`
+      const knownBuild = /^tsdown(?: (?:src\/[\w-]+\.ts )+--format esm --dts --clean)?$/.test(packageScripts.build)
+      packageForStage.set(stage, name)
+      stages.push({
+        name: stage,
+        groups: knownBuild ? inputsForWorkspace(name) : workspaceInputs,
+        outputs: [directory === speechDirectory ? { path: output, exclude: 'native' } : output]
+      })
     }
   }
-  return cache.run('workspace', workspaceInputs, outputs, () =>
+  return cache.runBatch(stages, (misses) =>
     run(
       'Workspace preparation',
       'pnpm',
       [
-        '--filter',
-        '"@cherrystudio/agent-runtime*"',
-        '--filter',
-        '@cherrystudio/agent-behavior',
-        ...postinstallPackages.flatMap((name) => ['--filter', name]),
+        ...misses.flatMap((stage) => ['--filter', packageForStage.get(stage)]),
         '--workspace-concurrency=6',
         'run',
         'build'
@@ -109,7 +141,7 @@ function checkTypes(run, env, cache) {
     })
     const direct = commands?.every(Boolean)
     const scoped = direct && workspace && commands.every(({ config }) => config.startsWith(`${workspace.directory}/`))
-    cache.run(task, scoped ? workspaceInputs : ['.'], [], () => {
+    cache.run(task, scoped ? inputsForWorkspace(args[1]) : ['.'], [], () => {
       if (!direct) run(task, 'pnpm', args, typeEnv)
       else for (const { argv } of commands) run(task, process.execPath, [checker, ...argv], typeEnv, false)
     })
