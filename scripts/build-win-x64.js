@@ -2,28 +2,21 @@ const { spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-function run(command, args, env) {
+function run(stage, command, args, env, shell = process.platform === 'win32') {
+  const started = performance.now()
+  console.log(`[build:win:x64:test] ${stage} started`)
   const result = spawnSync(command, args, {
     env,
-    shell: process.platform === 'win32',
+    shell,
     stdio: 'inherit'
   })
 
-  if (result.status !== 0) {
-    process.exit(result.status || 1)
-  }
-}
-
-function runNative(command, args, env) {
-  const result = spawnSync(command, args, {
-    env,
-    shell: false,
-    stdio: 'inherit'
-  })
-
-  if (result.status !== 0) {
-    process.exit(result.status || 1)
-  }
+  const status = result.status ?? 1
+  console.log(
+    `[build:win:x64:test] ${stage} finished in ${((performance.now() - started) / 1000).toFixed(1)}s (exit ${status})`
+  )
+  if (result.error) console.error(result.error)
+  if (status !== 0) process.exit(status)
 }
 
 function verifyWorkspaceBetterSqlite3(env) {
@@ -41,7 +34,7 @@ function verifyWorkspaceBetterSqlite3(env) {
     }
   `
 
-  runNative(electronExecutable, ['-e', script], { ...env, ELECTRON_RUN_AS_NODE: '1' })
+  run('Workspace SQLite ABI', electronExecutable, ['-e', script], { ...env, ELECTRON_RUN_AS_NODE: '1' }, false)
 }
 
 function verifyPackagedBetterSqlite3(env) {
@@ -78,7 +71,7 @@ function verifyPackagedBetterSqlite3(env) {
     }
   `
 
-  runNative(packagedExecutable, ['-e', script], { ...env, ELECTRON_RUN_AS_NODE: '1' })
+  run('Packaged SQLite ABI', packagedExecutable, ['-e', script], { ...env, ELECTRON_RUN_AS_NODE: '1' }, false)
 }
 
 const localBin = path.resolve(__dirname, '..', 'node_modules', '.bin')
@@ -99,8 +92,22 @@ const env = {
   CHERRY_WINDOWS_TEST_BUILD: '1'
 }
 
-run('dotenv', ['pnpm', 'run', 'build'], env)
-run('pnpm', ['run', 'rebuild:electron'], env)
+run('Workspace preparation', 'dotenv', ['pnpm', 'run', 'postinstall'], {
+  ...env,
+  VALIDATION_SKIP_WORKSPACE_BUILD: 'false'
+})
+run('Type checks', 'dotenv', ['pnpm', 'run', 'typecheck'], {
+  ...env,
+  VALIDATION_WORKSPACE_PREPARED: 'true'
+})
+run('Electron compilation', 'dotenv', ['-v', 'CHERRY_EDITION=global', '--', 'electron-vite', 'build'], env)
+run('Utility process compilation', 'dotenv', ['pnpm', 'run', 'build:utility-process'], env)
+run('Native rebuild', 'pnpm', ['run', 'rebuild:electron'], env)
 verifyWorkspaceBetterSqlite3(env)
-run('electron-builder', ['--win', 'nsis', '--x64', '--config.compression=store'], env)
+run(
+  'NSIS packaging',
+  'electron-builder',
+  ['--win', 'nsis', '--x64', '--config.compression=store', '--publish', 'never'],
+  env
+)
 verifyPackagedBetterSqlite3(env)
