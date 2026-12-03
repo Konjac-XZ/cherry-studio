@@ -1,7 +1,7 @@
 import { MergeView } from '@codemirror/merge'
 import { EditorState } from '@codemirror/state'
 import { EditorView, placeholder } from '@codemirror/view'
-import { ArrowLeft, ArrowLeftRight, ChevronDown, Globe2, PenLine, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, ChevronDown, Globe2, GripVertical, PenLine, Plus, Settings2, X } from 'lucide-react'
 import type { FC, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import {
   Alert,
   Button,
+  CodeEditor,
   ConfirmDialog,
   Dialog,
   DialogClose,
@@ -29,11 +30,17 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  ReorderableList,
   SegmentedControl,
   Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Textarea,
   Tooltip
 } from '@cherrystudio/ui'
+import { usePersistCache } from '@data/hooks/useCache'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import ModelAvatar from '@renderer/components/Avatar/ModelAvatar'
@@ -873,30 +880,51 @@ const RegexRulesSettings: FC<{
 
   const removeRule = (id: string) => save(rules.filter((rule) => rule.id !== id))
 
+  const reorderRules = (stage: RegexStage, reordered: TranslateRegexReplacementRule[]) => {
+    let index = 0
+    return save(rules.map((rule) => (getRegexRuleStage(rule) === stage ? reordered[index++] : rule)))
+  }
+
   return (
     <PageSidePanelSection title={t('translate.settings.regex_rules.title')} className={className}>
       <div className="flex flex-col gap-4">
         <RegexRuleGroup
           title={t('translate.settings.regex_rules.before_translation')}
-          rules={rules.filter((rule) => rule.stage === 'before')}
+          rules={rules.filter((rule) => getRegexRuleStage(rule) === 'before')}
           onAdd={() => void addRule('before')}
           onPreview={onPreview ? () => onPreview('before') : undefined}
           onUpdate={(id, changes) => void updateRule(id, changes)}
           onRemove={(id) => void removeRule(id)}
+          onReorder={(reordered) => reorderRules('before', reordered)}
         />
         <div className="border-border-subtle border-t" />
         <RegexRuleGroup
           title={t('translate.settings.regex_rules.after_translation')}
-          rules={rules.filter((rule) => rule.stage !== 'before')}
+          rules={rules.filter((rule) => getRegexRuleStage(rule) === 'after')}
           onAdd={() => void addRule('after')}
           onPreview={onPreview ? () => onPreview('after') : undefined}
           onUpdate={(id, changes) => void updateRule(id, changes)}
           onRemove={(id) => void removeRule(id)}
+          onReorder={(reordered) => reorderRules('after', reordered)}
         />
       </div>
     </PageSidePanelSection>
   )
 }
+
+const getRegexRuleStage = (rule: TranslateRegexReplacementRule): RegexStage =>
+  rule.stage === 'before' ? 'before' : 'after'
+const getRegexRuleId = (rule: TranslateRegexReplacementRule) => rule.id
+const regexRuleInputClassName =
+  'min-w-0 rounded-md border-transparent bg-transparent px-2 font-mono text-sm hover:border-border-subtle focus:border-ring focus-visible:border-ring dark:bg-transparent'
+const regexRuleTextareaClassName = cn(
+  regexRuleInputClassName,
+  'min-h-7 resize-none py-1 leading-5 placeholder:text-foreground-tertiary'
+)
+const regexRuleActionClassName =
+  'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
+const regexRuleDragRestrictions = { scrollableAncestor: true }
+const regexRuleItemStyle = { cursor: 'auto' }
 
 const RegexRuleGroup: FC<{
   title: string
@@ -905,7 +933,8 @@ const RegexRuleGroup: FC<{
   onPreview?: () => void
   onUpdate: (id: string, changes: Partial<TranslateRegexReplacementRule>) => void
   onRemove: (id: string) => void
-}> = ({ title, rules, onAdd, onPreview, onUpdate, onRemove }) => {
+  onReorder: (rules: TranslateRegexReplacementRule[]) => Promise<void>
+}> = ({ title, rules, onAdd, onPreview, onUpdate, onRemove, onReorder }) => {
   const { t } = useTranslation()
 
   return (
@@ -914,39 +943,90 @@ const RegexRuleGroup: FC<{
         <span className="font-medium text-sm">{title}</span>
         <div className="flex items-center gap-2">
           {onPreview && (
-            <Button type="button" variant="outline" size="sm" onClick={onPreview}>
+            <Button type="button" variant="ghost" size="sm" onClick={onPreview}>
               {t('common.preview')}
             </Button>
           )}
-          <Button type="button" variant="outline" size="sm" onClick={onAdd}>
+          <Button type="button" variant="ghost" size="sm" onClick={onAdd}>
             <Plus size={13} />
             {t('common.add')}
           </Button>
         </div>
       </div>
-      {rules.map((rule) => (
-        <div key={rule.id} className="grid grid-cols-[auto_minmax(0,1fr)_5rem_minmax(0,1fr)_2rem] items-center gap-2">
-          <Switch checked={rule.enabled !== false} onCheckedChange={(enabled) => onUpdate(rule.id, { enabled })} />
-          <Input
-            value={rule.pattern}
-            aria-label="Regex pattern"
-            onChange={(event) => onUpdate(rule.id, { pattern: event.target.value })}
-          />
-          <Input
-            value={rule.flags}
-            aria-label="Regex flags"
-            onChange={(event) => onUpdate(rule.id, { flags: event.target.value })}
-          />
-          <Input
-            value={rule.replacement}
-            aria-label="Regex replacement"
-            onChange={(event) => onUpdate(rule.id, { replacement: event.target.value })}
-          />
-          <IconButton size="xs" tone="destructive" aria-label={t('common.delete')} onClick={() => onRemove(rule.id)}>
-            <X size={11} />
-          </IconButton>
-        </div>
-      ))}
+      <ReorderableList
+        items={rules}
+        getId={getRegexRuleId}
+        onReorder={onReorder}
+        dragHandle
+        useDragOverlay={false}
+        restrictions={regexRuleDragRestrictions}
+        itemStyle={regexRuleItemStyle}
+        className="divide-y divide-border-subtle"
+        renderItem={(rule, _index, { dragHandleProps, dragging }) => (
+          <div
+            className={cn(
+              'group grid grid-cols-[1.5rem_auto_minmax(0,2fr)_auto_minmax(0,1fr)_1.5rem] items-start gap-1 px-0.5 py-1.5',
+              dragging && 'rounded-md bg-background-subtle',
+              rule.enabled === false && 'opacity-60 focus-within:opacity-100'
+            )}>
+            <IconButton
+              ref={dragHandleProps?.ref}
+              size="sm"
+              aria-label={t('richEditor.dragHandle')}
+              className={cn('mt-0.5 touch-none cursor-grab active:cursor-grabbing', regexRuleActionClassName)}>
+              <GripVertical size={13} />
+            </IconButton>
+            <Switch
+              size="xs"
+              aria-label={t('common.enabled')}
+              checked={rule.enabled !== false}
+              className="mt-1.5 shadow-none data-[state=checked]:bg-muted-foreground"
+              onCheckedChange={(enabled) => onUpdate(rule.id, { enabled })}
+            />
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2.75rem] gap-0.5">
+              <Textarea.Input
+                rows={1}
+                className={regexRuleTextareaClassName}
+                value={rule.pattern}
+                aria-label={t('translate.settings.regex_rules.preview_issue_field.pattern')}
+                onValueChange={(pattern) => onUpdate(rule.id, { pattern })}
+              />
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1 left-1 font-mono text-foreground-tertiary text-sm">
+                  /
+                </span>
+                <Input
+                  value={rule.flags}
+                  aria-label={t('translate.settings.regex_rules.preview_issue_field.flags')}
+                  className={cn(regexRuleInputClassName, 'h-7 py-1 pr-0.5 pl-3 leading-5')}
+                  onChange={(event) => onUpdate(rule.id, { flags: event.target.value })}
+                />
+              </div>
+            </div>
+            <span aria-hidden className="pt-1 text-foreground-tertiary text-sm leading-5">
+              →
+            </span>
+            <Textarea.Input
+              rows={1}
+              value={rule.replacement}
+              placeholder="∅"
+              className={regexRuleTextareaClassName}
+              aria-label={t('translate.settings.regex_rules.preview_issue_field.replacement')}
+              onValueChange={(replacement) => onUpdate(rule.id, { replacement })}
+            />
+            <IconButton
+              size="sm"
+              tone="destructive"
+              aria-label={t('common.delete')}
+              className={cn('mt-0.5', regexRuleActionClassName)}
+              onClick={() => onRemove(rule.id)}>
+              <X size={12} />
+            </IconButton>
+          </div>
+        )}
+      />
     </div>
   )
 }
@@ -1207,7 +1287,7 @@ const TranslateSettingsCoreContent: FC<{
   )
 }
 
-const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
+const useNativeToOtherPrompt = () => {
   const { t } = useTranslation()
   const [persisted, setPersisted] = usePreference('feature.translate.prompt.native_to_other')
   const [, setLegacyPrompt] = usePreference('feature.translate.model_prompt')
@@ -1288,54 +1368,16 @@ const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
     )
   }
 
-  return (
-    <div className={cn('grid gap-4 lg:grid-cols-2', className)}>
-      <AdditionalPromptField
-        preferenceKey="feature.translate.prompt.other_to_native"
-        titleKey="translate.settings.prompt.other_to_native"
-        defaultValue={TRANSLATE_PROMPT}
-      />
-      <PageSidePanelSection
-        title={t('translate.settings.prompt.native_to_other')}
-        actions={
-          !isDefault && (
-            <button
-              type="button"
-              onClick={onReset}
-              className="rounded-md text-muted-foreground text-xs transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:underline focus-visible:outline-none">
-              {t('common.reset')}
-            </button>
-          )
-        }>
-        <PromptTextarea
-          label={t('translate.settings.prompt.native_to_other')}
-          value={local}
-          onChange={schedulePersist}
-        />
-      </PageSidePanelSection>
-      <AdditionalPromptField
-        preferenceKey="feature.translate.prompt.polish"
-        titleKey="translate.settings.prompt.polish"
-        defaultValue={POLISH_PROMPT}
-      />
-      <AdditionalPromptField
-        preferenceKey="feature.translate.prompt.temporary"
-        titleKey="translate.settings.prompt.temporary"
-        defaultValue=""
-      />
-    </div>
-  )
+  return { value: local, isDefault, onChange: schedulePersist, onReset }
 }
 
-const AdditionalPromptField: FC<{
+const useAdditionalPrompt = (
   preferenceKey:
     | 'feature.translate.prompt.other_to_native'
     | 'feature.translate.prompt.polish'
-    | 'feature.translate.prompt.temporary'
-  titleKey: string
+    | 'feature.translate.prompt.temporary',
   defaultValue: string
-}> = ({ preferenceKey, titleKey, defaultValue }) => {
-  const { t } = useTranslation()
+) => {
   const [persisted, setPersisted] = usePreference(preferenceKey)
   const [local, setLocal] = useState(persisted)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1365,78 +1407,126 @@ const AdditionalPromptField: FC<{
     }, 400)
   }
 
+  return { value: local, isDefault: local === defaultValue, onChange: schedule, onReset: () => schedule(defaultValue) }
+}
+
+const TranslatePromptField: FC<{ className?: string }> = ({ className }) => {
+  const { t } = useTranslation()
+  const [lastTab, setLastTab] = usePersistCache('ui.translate.prompt_tab')
+  const otherToNative = useAdditionalPrompt('feature.translate.prompt.other_to_native', TRANSLATE_PROMPT)
+  const nativeToOther = useNativeToOtherPrompt()
+  const polish = useAdditionalPrompt('feature.translate.prompt.polish', POLISH_PROMPT)
+  const temporary = useAdditionalPrompt('feature.translate.prompt.temporary', '')
+  const prompts = [
+    {
+      id: 'other_to_native',
+      title: t('translate.settings.prompt.other_to_native'),
+      label: t('translate.settings.prompt.tab.other_to_native'),
+      ...otherToNative
+    },
+    {
+      id: 'native_to_other',
+      title: t('translate.settings.prompt.native_to_other'),
+      label: t('translate.settings.prompt.tab.native_to_other'),
+      ...nativeToOther
+    },
+    {
+      id: 'polish',
+      title: t('translate.settings.prompt.polish'),
+      label: t('translate.settings.prompt.tab.polish'),
+      ...polish
+    },
+    {
+      id: 'temporary',
+      title: t('translate.settings.prompt.temporary'),
+      label: t('translate.settings.prompt.tab.temporary'),
+      ...temporary
+    }
+  ] as const
+  const activePrompt = prompts.find(({ id }) => id === lastTab) ?? prompts[0]
+
   return (
-    <PageSidePanelSection
-      title={t(titleKey)}
-      actions={
-        local !== defaultValue && (
-          <button type="button" className="text-muted-foreground text-xs" onClick={() => schedule(defaultValue)}>
-            {t('common.reset')}
-          </button>
-        )
-      }>
-      <PromptTextarea label={t(titleKey)} value={local} onChange={schedule} />
-    </PageSidePanelSection>
+    <Tabs
+      className={className}
+      value={activePrompt.id}
+      onValueChange={(value) => {
+        const prompt = prompts.find(({ id }) => id === value)
+        if (prompt) setLastTab(prompt.id)
+      }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <TabsList aria-label={t('common.prompt')}>
+          {prompts.map(({ id, label, isDefault }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              aria-label={isDefault ? undefined : t('translate.settings.prompt.tab.modified', { label })}
+              className="px-3">
+              {label}
+              <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full bg-primary', isDefault && 'invisible')} />
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {!activePrompt.isDefault && (
+          <Button type="button" variant="ghost" size="sm" onClick={activePrompt.onReset}>
+            {t(activePrompt.id === 'temporary' ? 'translate.settings.prompt.clear' : 'common.reset')}
+          </Button>
+        )}
+      </div>
+      <div className="grid h-80 max-h-[50vh] min-h-56">
+        {/* Keep each editor mounted so its history and viewport survive tab switches. */}
+        {prompts.map(({ id, title, value, onChange }) => {
+          const inactive = id !== activePrompt.id
+          return (
+            <TabsContent
+              key={id}
+              value={id}
+              forceMount
+              inert={inactive}
+              aria-hidden={inactive}
+              tabIndex={-1}
+              className={cn(
+                'col-start-1 row-start-1 min-h-0 min-w-0 overflow-hidden rounded-md bg-background-subtle focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset',
+                inactive && 'invisible'
+              )}>
+              <PromptEditor label={title} value={value} onChange={onChange} />
+            </TabsContent>
+          )
+        })}
+      </div>
+    </Tabs>
   )
 }
 
-const PromptTextarea: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
+const promptEditorOptions = {
+  lineNumbers: false,
+  foldGutter: false,
+  highlightActiveLine: false,
+  highlightSelectionMatches: false,
+  closeBrackets: false,
+  indentOnInput: false,
+  autocompletion: false
+}
+
+const PromptEditor: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
   label,
   value,
   onChange
 }) => {
-  const { t } = useTranslation()
-  const inputRef = useRef<HTMLTextAreaElement>(null)
-  const inputId = useId()
-  const dragRef = useRef<{ startY: number; height: number } | null>(null)
-
-  const fitHeight = () => {
-    const input = inputRef.current
-    if (!input) return
-    input.style.height = ''
-    input.style.fieldSizing = 'content'
-    const height = input.getBoundingClientRect().height
-    input.style.fieldSizing = ''
-    input.style.height = `${height}px`
-  }
-
+  const extensions = useMemo(() => [EditorView.contentAttributes.of({ 'aria-label': label })], [label])
   return (
-    <div className="relative">
-      <Textarea.Input
-        ref={inputRef}
-        id={inputId}
-        value={value}
-        aria-label={label}
-        onValueChange={onChange}
-        className="field-sizing-fixed min-h-30 resize-none border-border-subtle bg-muted/40 p-3 text-muted-foreground text-sm leading-relaxed transition-colors focus:border-ring"
-      />
-      <button
-        type="button"
-        aria-controls={inputId}
-        aria-label={t('translate.settings.prompt.fit_height', { label })}
-        className="absolute inset-x-1 bottom-0 flex h-2 touch-none cursor-ns-resize items-center justify-center rounded-sm text-border-strong outline-none hover:text-muted-foreground focus-visible:text-foreground"
-        onPointerDown={(event) => {
-          const input = inputRef.current
-          if (!input || event.button !== 0 || !event.isPrimary) return
-          dragRef.current = { startY: event.clientY, height: input.getBoundingClientRect().height }
-          event.currentTarget.setPointerCapture(event.pointerId)
-        }}
-        onPointerMove={(event) => {
-          const input = inputRef.current
-          const drag = dragRef.current
-          if (!input || !drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-          input.style.height = `${Math.max(0, drag.height + event.clientY - drag.startY)}px`
-        }}
-        onLostPointerCapture={() => {
-          dragRef.current = null
-        }}
-        onDoubleClick={fitHeight}
-        onClick={(event) => {
-          if (event.detail === 0) fitHeight()
-        }}>
-        <span aria-hidden className="h-0.5 w-6 rounded-full bg-current" />
-      </button>
-    </div>
+    <CodeEditor
+      value={value}
+      onChange={onChange}
+      language="text"
+      theme="none"
+      expanded={false}
+      height="100%"
+      fontSize={14}
+      options={promptEditorOptions}
+      extensions={extensions}
+      className="[&_.cm-content]:px-3 [&_.cm-content]:py-3"
+      fallback={null}
+    />
   )
 }
 

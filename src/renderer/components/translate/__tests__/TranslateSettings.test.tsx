@@ -4,8 +4,12 @@ import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type * as ReorderableListModule from '@cherrystudio/ui/components/composites/reorderable-list'
+import type * as PromptTabs from '@cherrystudio/ui/components/primitives/tabs'
+import type * as TextareaModule from '@cherrystudio/ui/components/primitives/textarea'
+import { cacheService } from '@data/CacheService'
 import { toast } from '@renderer/services/toast'
-import { TRANSLATE_PROMPT } from '@shared/ai/prompts'
+import { POLISH_PROMPT, TRANSLATE_PROMPT } from '@shared/ai/prompts'
 import { parsePersistedLangCode } from '@shared/data/preference/preferenceTypes'
 import type { TranslateLanguage } from '@shared/data/types/translate'
 
@@ -31,8 +35,11 @@ vi.mock('react-i18next', () => ({
     init: vi.fn()
   },
   useTranslation: () => ({
-    t: (key: string, options?: { index?: number }) =>
-      key === 'translate.settings.regex_rules.preview_issue_rule' ? `${key} ${options?.index}` : key,
+    t: (key: string, options?: { index?: number; label?: string }) => {
+      if (key === 'translate.settings.regex_rules.preview_issue_rule') return `${key} ${options?.index}`
+      if (key === 'translate.settings.prompt.tab.modified') return `${options?.label} (modified)`
+      return key
+    },
     i18n: { language: 'en-us' }
   })
 }))
@@ -183,7 +190,12 @@ vi.mock('@renderer/components/translate/IconButton', () => ({
   }
 }))
 
-vi.mock('@cherrystudio/ui', () => ({
+vi.unmock('@data/hooks/useCache')
+
+vi.mock('@cherrystudio/ui', async () => ({
+  ...(await vi.importActual<typeof PromptTabs>('@cherrystudio/ui/components/primitives/tabs')),
+  ...(await vi.importActual<typeof ReorderableListModule>('@cherrystudio/ui/components/composites/reorderable-list')),
+  Textarea: await vi.importActual<typeof TextareaModule>('@cherrystudio/ui/components/primitives/textarea'),
   Alert: ({ children, ...props }: React.ComponentProps<'div'> & { type?: string; showIcon?: boolean }) => {
     const { type, showIcon, ...divProps } = props
     void type
@@ -198,6 +210,21 @@ vi.mock('@cherrystudio/ui', () => ({
     <button type="button" {...props}>
       {children}
     </button>
+  ),
+  CodeEditor: ({
+    extensions,
+    value,
+    onChange
+  }: {
+    extensions: { kind: string; value: { 'aria-label': string } }[]
+    value: string
+    onChange: (value: string) => void
+  }) => (
+    <textarea
+      {...extensions.find(({ kind }) => kind === 'contentAttributes')?.value}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
   ),
   ConfirmDialog: ({ onConfirm, title }: { onConfirm?: () => void | Promise<void>; title?: string }) => (
     <button type="button" data-testid={`confirm-${title ?? 'unknown'}`} onClick={() => void onConfirm?.()}>
@@ -297,14 +324,6 @@ vi.mock('@cherrystudio/ui', () => ({
   Switch: ({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (value: boolean) => void }) => (
     <button type="button" aria-pressed={checked} onClick={() => onCheckedChange(!checked)} />
   ),
-  Textarea: {
-    Input: ({
-      onValueChange,
-      ...props
-    }: React.ComponentProps<'textarea'> & { onValueChange?: (value: string) => void }) => (
-      <textarea {...props} onChange={(event) => onValueChange?.(event.target.value)} />
-    )
-  },
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }))
 
@@ -344,7 +363,8 @@ const setBasePreferenceMocks = () => {
     'feature.translate.model_prompt': TRANSLATE_PROMPT,
     'feature.translate.prompt.native_to_other': TRANSLATE_PROMPT,
     'feature.translate.prompt.other_to_native': TRANSLATE_PROMPT,
-    'feature.translate.prompt.polish': TRANSLATE_PROMPT,
+    'feature.translate.prompt.polish': POLISH_PROMPT,
+    'feature.translate.prompt.temporary': '',
     'feature.translate.native_language': null,
     'feature.translate.page.font_size': 16,
     'feature.translate.page.layout_override': 'auto',
@@ -389,6 +409,7 @@ describe('TranslateSettings', () => {
   const fallbackSetter = vi.fn().mockResolvedValue(undefined)
 
   beforeEach(() => {
+    cacheService.setPersist('ui.translate.prompt_tab', 'other_to_native')
     MockUsePreferenceUtils.resetMocks()
     mockLanguages = []
     modelCatalogMock.models = []
@@ -516,8 +537,6 @@ describe('TranslateSettings', () => {
     expect(screen.getByRole('heading', { name: 'settings.moresetting.label' })).toBeInTheDocument()
     expect(screen.getByText('translate.settings.group_json_view')).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'translate.settings.prompt.other_to_native' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'translate.settings.prompt.native_to_other' })).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'translate.settings.prompt.polish' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'common.back' }))
 
@@ -526,10 +545,11 @@ describe('TranslateSettings', () => {
     expect(screen.queryByText('translate.settings.group_json_view')).toBeNull()
   })
 
-  it('saves a temporary prompt when leaving advanced settings immediately after an edit', async () => {
+  it('saves a temporary prompt on leaving advanced settings and remembers its tab on reopening', async () => {
     const user = userEvent.setup()
     render(<TranslateSettings visible onClose={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.prompt.tab.temporary' }))
 
     const temporaryPrompt = screen.getByRole('textbox', { name: 'translate.settings.prompt.temporary' })
     await user.click(temporaryPrompt)
@@ -537,6 +557,33 @@ describe('TranslateSettings', () => {
     await user.click(screen.getByRole('button', { name: 'common.back' }))
 
     expect(setTemporaryPrompt).toHaveBeenCalledWith('Preserve all product names.')
+
+    await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+    expect(screen.getByRole('tab', { name: 'translate.settings.prompt.tab.temporary', selected: true })).toBeVisible()
+  })
+
+  it('keeps a modified prompt while switching tabs and offers the correct reset action', async () => {
+    const user = userEvent.setup()
+    render(<TranslateSettings visible onClose={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+
+    const translation = screen.getByRole('textbox', { name: 'translate.settings.prompt.other_to_native' })
+    fireEvent.change(translation, { target: { value: 'Custom translation' } })
+    expect(screen.getByRole('button', { name: 'common.reset' })).toBeVisible()
+
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.prompt.tab.temporary' }))
+    expect(screen.queryByRole('textbox', { name: 'translate.settings.prompt.other_to_native' })).toBeNull()
+    const temporary = screen.getByRole('textbox', { name: 'translate.settings.prompt.temporary' })
+    fireEvent.change(temporary, { target: { value: 'Temporary instruction' } })
+    await user.click(screen.getByRole('button', { name: 'translate.settings.prompt.clear' }))
+    expect(temporary).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'translate.settings.prompt.clear' })).toBeNull()
+
+    await user.click(screen.getByRole('tab', { name: 'translate.settings.prompt.tab.other_to_native (modified)' }))
+    expect(screen.getByRole('textbox', { name: 'translate.settings.prompt.other_to_native' })).toBe(translation)
+    expect(translation).toHaveValue('Custom translation')
+    await user.click(screen.getByRole('button', { name: 'common.reset' }))
+    expect(translation).toHaveValue(TRANSLATE_PROMPT)
   })
 
   it.each(['before', 'after'] as const)(
@@ -566,6 +613,33 @@ describe('TranslateSettings', () => {
       )
     }
   )
+
+  it('keeps the empty replacement marker out of saved regex rules', async () => {
+    MockUsePreferenceUtils.setPreferenceValue('feature.translate.post_processing.regex_rules', [
+      { id: 'legacy', pattern: 'x', flags: 'gmi', replacement: '', enabled: true }
+    ])
+    render(<TranslateSettings visible onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.moresetting.label' }))
+
+    const after = within(screen.getByRole('group', { name: 'translate.settings.regex_rules.after_translation' }))
+    const replacement = after.getByRole('textbox', {
+      name: 'translate.settings.regex_rules.preview_issue_field.replacement'
+    })
+    expect(replacement).toHaveValue('')
+    expect(replacement).toHaveAttribute('placeholder', '∅')
+    fireEvent.change(
+      after.getByRole('textbox', { name: 'translate.settings.regex_rules.preview_issue_field.pattern' }),
+      {
+        target: { value: String.raw`^(\p{Letter}+)\s+\1$` }
+      }
+    )
+
+    await waitFor(() =>
+      expect(fallbackSetter).toHaveBeenCalledWith([
+        { id: 'legacy', pattern: String.raw`^(\p{Letter}+)\s+\1$`, flags: 'gmi', replacement: '', enabled: true }
+      ])
+    )
+  })
 
   it('previews each regex stage against temporary input through a selected rule step', async () => {
     MockUsePreferenceUtils.setPreferenceValue('feature.translate.post_processing.regex_rules', [
@@ -725,6 +799,7 @@ describe('TranslateSettingsPanelContent', () => {
   const setPersisted = vi.fn().mockResolvedValue(undefined)
 
   beforeEach(() => {
+    cacheService.setPersist('ui.translate.prompt_tab', 'native_to_other')
     MockUsePreferenceUtils.resetMocks()
     mockLanguages = []
     modelCatalogMock.models = []
@@ -742,7 +817,8 @@ describe('TranslateSettingsPanelContent', () => {
       'feature.translate.model_prompt': TRANSLATE_PROMPT,
       'feature.translate.prompt.native_to_other': TRANSLATE_PROMPT,
       'feature.translate.prompt.other_to_native': TRANSLATE_PROMPT,
-      'feature.translate.prompt.polish': TRANSLATE_PROMPT,
+      'feature.translate.prompt.polish': POLISH_PROMPT,
+      'feature.translate.prompt.temporary': '',
       'feature.translate.request.custom_parameters': [],
       'feature.translate.request.polish_custom_parameters': [],
       'feature.translate.reasoning.translate_auto_disable': true,
