@@ -8,9 +8,10 @@ describe('complete symbol tokens at Markdown boundaries', () => {
     ['达到**90** %以后。', '达到 **90** % 以后。'],
     ['达到**90**&nbsp;%以后。', '达到 **90**&nbsp;% 以后。']
   ])('preserves the internal percentage separator in %s', (source, expected) => {
-    expect(parsePostProcessingMarkdown(source).children[0].children).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: 'strong' })])
-    )
+    expect(parsePostProcessingMarkdown(source).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([expect.objectContaining({ type: 'strong' })])
+    })
     const spaced = normalizeZhMarkdownTextSpacing(source)
     expect(spaced).toBe(expected)
     expect(normalizeZhMarkdownTextSpacing(spaced)).toBe(spaced)
@@ -23,9 +24,10 @@ describe('complete symbol tokens at Markdown boundaries', () => {
 
     expect(spaced).toBe(`请 [@张三](${url}) 确认。`)
     expect(normalizeZhMarkdownTextSpacing(spaced)).toBe(spaced)
-    expect(parsePostProcessingMarkdown(spaced).children[0].children).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: 'link', url })])
-    )
+    expect(parsePostProcessingMarkdown(spaced).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([expect.objectContaining({ type: 'link', url })])
+    })
   })
 
   it('spaces the outside of a percentage written with a linked number', () => {

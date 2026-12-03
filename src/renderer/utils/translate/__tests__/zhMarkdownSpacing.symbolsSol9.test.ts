@@ -14,11 +14,12 @@ describe('whole symbol spacing in common Markdown containers', () => {
 
     expect(result).toBe(expected)
     expect(normalizeZhMarkdownTextSpacing(result)).toBe(result)
-    expect(parsePostProcessingMarkdown(result).children[0].children).toEqual(
-      expect.arrayContaining([
+    expect(parsePostProcessingMarkdown(result).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([
         expect.objectContaining({ type: 'linkReference', identifier: 'maintainer', referenceType: 'full' })
       ])
-    )
+    })
   })
 
   it('spaces complete symbols in a Markdown table through the shared consumers', () => {

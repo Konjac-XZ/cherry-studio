@@ -10,9 +10,10 @@ describe('symbol spacing in Markdown messages', () => {
 
     expect(result).toBe(`请联系 [@alice](${destination}) 确认 #123 进展。`)
     expect(normalizeZhMarkdownTextSpacing(result)).toBe(result)
-    expect(parsePostProcessingMarkdown(result).children[0].children).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: 'link', url: destination })])
-    )
+    expect(parsePostProcessingMarkdown(result).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([expect.objectContaining({ type: 'link', url: destination })])
+    })
   })
 
   it('spaces quantities in a quoted list while preserving the adjacent display formula', () => {

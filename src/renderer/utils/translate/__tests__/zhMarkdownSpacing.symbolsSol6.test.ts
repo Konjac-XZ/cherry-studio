@@ -11,9 +11,10 @@ describe('ordinary symbol forms in Markdown prose', () => {
     const result = normalizeZhMarkdownTextSpacing(source)
     expect(result).toBe(expected)
     expect(normalizeZhMarkdownTextSpacing(result)).toBe(result)
-    expect(parsePostProcessingMarkdown(result).children[0].children).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: 'strong' })])
-    )
+    expect(parsePostProcessingMarkdown(result).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([expect.objectContaining({ type: 'strong' })])
+    })
   })
 
   it.each([
@@ -37,12 +38,13 @@ describe('ordinary symbol forms in Markdown prose', () => {
     const expected =
       '比例 90&#37; 以后，核对 `x90%中文@Alice`、公式 $5+x$ 和[资源](https://example.com/a90%25#@Alice)。'
     expect(normalizeZhMarkdownTextSpacing(source)).toBe(expected)
-    expect(parsePostProcessingMarkdown(expected).children[0].children).toEqual(
-      expect.arrayContaining([
+    expect(parsePostProcessingMarkdown(expected).children[0]).toMatchObject({
+      type: 'paragraph',
+      children: expect.arrayContaining([
         expect.objectContaining({ type: 'inlineCode', value: 'x90%中文@Alice' }),
         expect.objectContaining({ type: 'inlineMath', value: '5+x' }),
         expect.objectContaining({ type: 'link', url: 'https://example.com/a90%25#@Alice' })
       ])
-    )
+    })
   })
 })
