@@ -532,7 +532,7 @@ const TranslatePageContent: FC = () => {
       rawOutputRef.current = restoredRawOutput
       skipRawPostProcessingRef.current = restoredRawOutput
       setRawOutput(restoredRawOutput)
-      setTranslateOutput(prePdfOutputRef.current ?? '')
+      smoothReset(prePdfOutputRef.current ?? '')
     }
     pdfTextFallbackStartedRef.current = false
     prePdfOutputRef.current = null
@@ -550,7 +550,7 @@ const TranslatePageContent: FC = () => {
     // closed. Clear its terminal snapshot so a later React render cannot
     // hydrate the discarded PDF output back into the text editor.
     translationWorkspaceService.clearTerminal()
-  }, [abortTextTranslationSilently, pdfTextFallbackActive, setTranslateOutput])
+  }, [abortTextTranslationSilently, pdfTextFallbackActive, smoothReset])
 
   const translatePdfText = useCallback(async () => {
     if (!pdfFile || !selectedModelId || isProcessing || isFlowBusy) return
@@ -731,16 +731,19 @@ const TranslatePageContent: FC = () => {
     ]
   )
 
+  const previousProcessTranslationRef = useRef(processTranslation)
   useEffect(() => {
     if (isTranslating || flowStage !== 'idle') return
     if (rawOutput !== rawOutputRef.current) return
-    if (skipRawPostProcessingRef.current === rawOutput) {
-      return
-    }
+    const postProcessingChanged = previousProcessTranslationRef.current !== processTranslation
+    previousProcessTranslationRef.current = processTranslation
+    if (!postProcessingChanged && skipRawPostProcessingRef.current === rawOutput) return
     skipRawPostProcessingRef.current = null
     if (!rawOutput) return
     const processed = processTranslation(rawOutput, outputTargetLanguage)
+    // A completed snapshot can own stream completion only until the processing settings change.
     if (
+      !postProcessingChanged &&
       workspaceSnapshot.kind === 'text' &&
       workspaceSnapshot.status === 'success' &&
       workspaceSnapshot.rawOutput === rawOutput &&
@@ -748,17 +751,7 @@ const TranslatePageContent: FC = () => {
     )
       return
     smoothReset(processed)
-    void smoothComplete(processed)
-  }, [
-    flowStage,
-    isTranslating,
-    outputTargetLanguage,
-    processTranslation,
-    rawOutput,
-    smoothComplete,
-    smoothReset,
-    workspaceSnapshot
-  ])
+  }, [flowStage, isTranslating, outputTargetLanguage, processTranslation, rawOutput, smoothReset, workspaceSnapshot])
 
   const appliedWorkspaceRevisionRef = useRef<number | null>(null)
   useEffect(() => {
@@ -781,7 +774,11 @@ const TranslatePageContent: FC = () => {
 
     if (workspaceSnapshot.status === 'success') {
       if (completingSmoothRunIdRef.current !== workspaceSnapshot.runId) {
-        void smoothComplete(workspaceSnapshot.displayOutput)
+        const restoredDisplay = processTranslation(
+          workspaceSnapshot.rawOutput,
+          workspaceSnapshot.targetLanguage ?? targetLanguage
+        )
+        void smoothComplete(restoredDisplay)
       }
       setFlowStage('idle')
       setIsDetecting(false)
@@ -803,7 +800,16 @@ const TranslatePageContent: FC = () => {
         setFlowStage(workspaceSnapshot.stage)
       }
     }
-  }, [setIsDetecting, setTranslateInput, smoothComplete, smoothReset, smoothUpdate, workspaceSnapshot])
+  }, [
+    processTranslation,
+    setIsDetecting,
+    setTranslateInput,
+    smoothComplete,
+    smoothReset,
+    smoothUpdate,
+    targetLanguage,
+    workspaceSnapshot
+  ])
 
   useEffect(() => {
     const context = workspaceSnapshot.pdfContext

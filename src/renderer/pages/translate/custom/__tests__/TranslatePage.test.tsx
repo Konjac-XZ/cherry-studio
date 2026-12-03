@@ -1,6 +1,7 @@
 import { MockUseCacheUtils } from '@test-mocks/renderer/useCache'
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -915,7 +916,7 @@ describe('TranslatePage', () => {
       status: 'running'
     })
 
-    render(<TranslatePage />)
+    const { rerender } = render(<TranslatePage />)
 
     await waitFor(() =>
       expect(screen.getByTestId('pdf-translation-view')).toHaveAttribute('data-file-path', '/tmp/fallback.pdf')
@@ -927,6 +928,9 @@ describe('TranslatePage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'translate.pdf.action.close' }))
     await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.input')).toBe('previous input'))
     await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('previous display'))
+    fireEvent.click(screen.getByRole('button', { name: 'translate.post_processing.enable' }))
+    rerender(<TranslatePage />)
+    await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('previous raw'))
   })
 
   it('discards PDF view state when a different PDF replaces the selected file', async () => {
@@ -1661,6 +1665,63 @@ describe('TranslatePage', () => {
     await waitFor(() => expect(smoothStreamResetMock).toHaveBeenCalledTimes(2))
   })
 
+  it('reapplies the enabled post-processors to the model output after toggling them off and on', async () => {
+    const user = userEvent.setup()
+    const rawOutput = '他说"OpenAI"开发得很好。请升级SDK。'
+    const processedOutput = '他说“AI”开发得很好。请升级 SDK。'
+    MockUseCacheUtils.setCacheValue('translate.input', 'Please upgrade the SDK.')
+    MockUsePreferenceUtils.setMultiplePreferenceValues({
+      'feature.translate.model_id': 'openai::gpt-4.1',
+      'feature.translate.page.source_language': 'en-us',
+      'feature.translate.page.enable_markdown': true,
+      'feature.translate.post_processing.zh_smart_quotes': true,
+      'feature.translate.post_processing.zh_text_spacing': true,
+      'feature.translate.post_processing.regex_rules': [
+        { id: 'replace-openai', pattern: 'OpenAI', replacement: 'AI', flags: 'g', enabled: true }
+      ]
+    })
+    translateCoreMock.translateText.mockResolvedValueOnce(rawOutput)
+
+    const { rerender } = render(<TranslatePage />)
+    await user.click(screen.getByRole('button', { name: 'translate.button.translate' }))
+    expect(await screen.findByText(processedOutput)).toBeVisible()
+
+    const postProcessingToggle = screen.getByRole('button', { name: 'translate.post_processing.enable' })
+    for (const expectedOutput of [rawOutput, processedOutput, rawOutput, processedOutput]) {
+      await user.click(postProcessingToggle)
+      // The preference and cache mocks require a render to expose each update.
+      rerender(<TranslatePage />)
+      await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe(expectedOutput))
+      rerender(<TranslatePage />)
+      expect(screen.getByText(expectedOutput)).toBeVisible()
+    }
+    expect(translateCoreMock.translateText).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores a finished translation with the current post-processing setting after reopening the page', async () => {
+    const raw = 'OpenAI output'
+    MockUsePreferenceUtils.setMultiplePreferenceValues({
+      'feature.translate.post_processing.enabled': false,
+      'feature.translate.post_processing.regex_rules': [
+        { pattern: 'OpenAI', replacement: 'AI', flags: 'g', enabled: true }
+      ]
+    })
+    MockUseCacheUtils.setCacheValue('translate.output', raw)
+    const runId = translationWorkspaceService.begin('text', { sourceText: 'input', targetLanguage: 'en-us' })
+    translationWorkspaceService.complete(runId, { rawOutput: raw, displayOutput: 'AI output' })
+
+    const completion = Promise.withResolvers<void>()
+    smoothStreamCompleteMock.mockReturnValueOnce(completion.promise)
+    const { rerender } = render(<TranslatePage />)
+    await act(async () => completion.resolve())
+    expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe(raw)
+    rerender(<TranslatePage />)
+    expect(screen.getByTestId('translate-output-content')).toHaveTextContent(raw)
+    fireEvent.click(screen.getByRole('button', { name: 'translate.post_processing.enable' }))
+    rerender(<TranslatePage />)
+    await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('AI output'))
+  })
+
   it('shows and auto-copies a cached translation immediately without replaying the smooth stream', async () => {
     MockUsePreferenceUtils.setMultiplePreferenceValues({
       'feature.translate.model_id': 'openai::gpt-4.1',
@@ -2376,12 +2437,15 @@ describe('TranslatePage', () => {
     expect(translateCoreMock.addHistory).not.toHaveBeenCalled()
   })
 
-  it('shows completion on Translate after a delayed auto-copy, without a late toast after leaving', async () => {
+  it('keeps the latest post-processing choice when a delayed auto-copy completes', async () => {
     MockUsePreferenceUtils.setMultiplePreferenceValues({
       'feature.translate.model_id': 'openai::gpt-4.1',
       'feature.translate.page.source_language': 'zh-cn',
       'feature.translate.page.target_language': 'en-us',
-      'feature.translate.page.auto_copy': true
+      'feature.translate.page.auto_copy': true,
+      'feature.translate.post_processing.regex_rules': [
+        { pattern: 'translated', replacement: 'processed', flags: 'g', enabled: true }
+      ]
     })
     let finishClipboardWrite!: () => void
     clipboardWriteTextMock.mockReturnValueOnce(
@@ -2395,15 +2459,19 @@ describe('TranslatePage', () => {
     rerender(<TranslatePage />)
     fireEvent.click(screen.getByRole('button', { name: 'translate.button.translate' }))
 
-    await waitFor(() => expect(clipboardWriteTextMock).toHaveBeenCalledWith('translated text'))
-    await waitFor(() => expect(screen.getByTestId('translate-output-content')).toHaveTextContent('translated text'))
+    await waitFor(() => expect(clipboardWriteTextMock).toHaveBeenCalledWith('processed text'))
+    await waitFor(() => expect(screen.getByTestId('translate-output-content')).toHaveTextContent('processed text'))
     expect(toast.success).not.toHaveBeenCalled()
 
+    fireEvent.click(screen.getByRole('button', { name: 'translate.post_processing.enable' }))
+    rerender(<TranslatePage />)
+    await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('translated text'))
     await act(async () => {
       finishClipboardWrite()
     })
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('translate.complete'))
+    expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('translated text')
     unmount()
     await Promise.resolve()
     expect(toast.success).toHaveBeenCalledTimes(1)

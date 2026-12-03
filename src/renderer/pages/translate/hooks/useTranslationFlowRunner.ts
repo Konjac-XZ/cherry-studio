@@ -378,9 +378,7 @@ export const useTranslationFlowRunner = ({
           historyError: result.historyError
         })
         finishWorkspace()
-        if (autoCopy) await copyOutput(result.displayText)
-        if (!isCurrent()) return
-        await completeDisplay(result.displayText)
+        await Promise.all([completeDisplay(result.displayText), autoCopy && copyOutput(result.displayText)])
         if (!isCurrent()) return
         toast.success(t('translate.complete'))
 
