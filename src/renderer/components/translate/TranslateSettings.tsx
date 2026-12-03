@@ -723,6 +723,7 @@ const TranslateRequestSettings: FC<{ safePersist?: PersistPreference; className?
   return (
     <PageSidePanelSection title={title} className={className}>
       <Tabs
+        className="gap-4"
         value={activeScope.key}
         onValueChange={(value) => setRequestTab(value === 'polish' ? 'polish' : 'translate')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1528,12 +1529,19 @@ const promptEditorOptions = {
   autocompletion: false
 }
 
+const promptEditorTheme = EditorView.theme({
+  '.cm-scroller': { fontFamily: 'var(--font-family)' }
+})
+
 const PromptEditor: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
   label,
   value,
   onChange
 }) => {
-  const extensions = useMemo(() => [EditorView.contentAttributes.of({ 'aria-label': label })], [label])
+  const extensions = useMemo(
+    () => [promptEditorTheme, EditorView.contentAttributes.of({ 'aria-label': label })],
+    [label]
+  )
   return (
     <CodeEditor
       value={value}
