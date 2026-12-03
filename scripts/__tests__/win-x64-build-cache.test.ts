@@ -50,6 +50,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   rmSync(repo, { recursive: true })
 })
 
@@ -89,6 +90,19 @@ describe('Windows build component cache', () => {
     const build = compile()
     run(build)
     put('src/local.ts', 'export const local = 1')
+    run(build)
+    expect(build).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores SSH connection metadata but invalidates on build environment changes', () => {
+    const build = compile()
+    vi.stubEnv('SSH_CONNECTION', 'session-a')
+    run(build)
+    vi.stubEnv('SSH_CONNECTION', 'session-b')
+    run(build)
+    expect(build).toHaveBeenCalledTimes(1)
+
+    vi.stubEnv('MAIN_VITE_BUILD_FIXTURE', 'different')
     run(build)
     expect(build).toHaveBeenCalledTimes(2)
   })

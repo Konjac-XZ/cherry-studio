@@ -5,6 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const scopedRoots = ['src', 'packages', 'native', 'resources', 'tests', 'public', 'local']
+const unrelatedEnvironment = new Set(['SSH_CLIENT', 'SSH_CONNECTION', 'ELECTRON_BUILDER_COMPRESSION_LEVEL'])
 const workspaceDirectory = /^(?:packages|native)\/[^/]+\/$/
 const generatedDirectory = /^(?:packages\/[^/]+|native\/[^/]+)\/(?:dist|node_modules|\.tsbuildinfo)\/$/
 
@@ -79,7 +80,7 @@ function createBuildCache(directory, root = process.cwd()) {
         tree.map(([file]) => file),
         envFiles,
         Object.entries(process.env)
-          .filter(([name]) => name !== 'ELECTRON_BUILDER_COMPRESSION_LEVEL')
+          .filter(([name]) => !unrelatedEnvironment.has(name.toUpperCase()))
           .sort(([a], [b]) => a.localeCompare(b))
       ])
     )
