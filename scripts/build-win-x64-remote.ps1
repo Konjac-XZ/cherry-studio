@@ -192,7 +192,7 @@ $discovery = @(
     "`$ProgressPreference = 'SilentlyContinue'"
     "function Read-Checkout { ${function:Read-Checkout} }"
     "`$base = Read-Checkout '$BuildRoot'"
-    "`$hasCommit = `$base -and (('$head' | git -C (Join-Path '$BuildRoot' 'repo') cat-file '--batch-check=%(objecttype)') -eq 'commit')"
+    "`$hasCommit = `$base -and ((git -C (Join-Path '$BuildRoot' 'repo') rev-parse --verify --quiet '$head^{commit}') -eq '$head')"
     "`$shallow = `$base -and !`$hasCommit -and ((git -C (Join-Path '$BuildRoot' 'repo') rev-parse --is-shallow-repository) -eq 'true')"
     "`$freeGiB = [Math]::Round((Get-PSDrive -Name '$($BuildRoot.Substring(0, 1))').Free / 1GB, 2)"
     "`$runDirectory = Join-Path '$BuildRoot' '$runName'"
@@ -220,7 +220,8 @@ try {
     $transfer = @($PSCommandPath)
     if ($remote.base -ne $head -and !$remote.hasCommit) {
         $range = @('HEAD')
-        if ($remote.base -and !$remote.shallow -and (($remote.base | git cat-file '--batch-check=%(objecttype)') -eq 'commit')) {
+        if ($remote.base -and !$remote.shallow -and
+            ((git rev-parse --verify --quiet "$($remote.base)^{commit}") -eq $remote.base)) {
             $common = git merge-base $remote.base $head
             if ($LASTEXITCODE -eq 0 -and $common -match '^[0-9a-f]{40}$') { $range += "^$common" }
         }
