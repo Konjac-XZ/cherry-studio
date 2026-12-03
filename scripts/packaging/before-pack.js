@@ -8,6 +8,11 @@ const { parse } = require('yaml')
 const { ensureLinuxNativeArtifact } = require('../linux-native/download')
 const { buildSelectionPanel } = require('../../native/selection-panel/build')
 const { buildExternalApp } = require('../../native/external-app/build.cjs')
+const {
+  createWindowsTestNativeCache,
+  sqliteNativeInputs,
+  writePrivateArtifact
+} = require('./windows-test-native-cache')
 
 const WINDOWS_TEST_BUILD = process.env.CHERRY_WINDOWS_TEST_BUILD === '1'
 const WINDOWS_TEST_EXCLUDE_FILTERS = [
@@ -109,7 +114,8 @@ const platformToArch = {
 async function prepareNativeModulesForElectron(
   context,
   rebuildFn = rebuild,
-  ensureLinuxArtifact = ensureLinuxNativeArtifact
+  ensureLinuxArtifact = ensureLinuxNativeArtifact,
+  windowsNativeCache
 ) {
   const arch = context.arch === Arch.arm64 ? 'arm64' : 'x64'
   const platformName = context.packager.platform.name
@@ -135,6 +141,10 @@ async function prepareNativeModulesForElectron(
 
   const moduleRoot = path.dirname(require.resolve('better-sqlite3/package.json', { paths: [projectRoot] }))
   const sourceBinding = path.join(moduleRoot, 'build/Release/better_sqlite3.node')
+  const targetBinding = path.join(moduleRoot, `prebuilds/${platform}-${arch}.node`)
+  const cacheInputs = () => sqliteNativeInputs(moduleRoot, electronVersion)
+  if (windowsNativeCache?.restore('better-sqlite3', cacheInputs, targetBinding)) return
+
   fs.rmSync(sourceBinding, { force: true })
   const forceBuild = process.env.npm_package_config_node_gyp_force_build
   // better-sqlite3's binding.gyp skips compilation when a bundled N-API prebuild exists.
@@ -149,12 +159,14 @@ async function prepareNativeModulesForElectron(
       force: true,
       buildFromSource: true
     })
-    // The v13 loader prefers this file over build/Release, even after a source rebuild.
-    fs.copyFileSync(sourceBinding, path.join(moduleRoot, `prebuilds/${platform}-${arch}.node`))
   } finally {
     if (forceBuild === undefined) delete process.env.npm_package_config_node_gyp_force_build
     else process.env.npm_package_config_node_gyp_force_build = forceBuild
   }
+  // The loader prefers the prebuild. Replace it without mutating the original pnpm store file.
+  if (WINDOWS_TEST_BUILD && platform === 'win32') writePrivateArtifact(targetBinding, fs.readFileSync(sourceBinding))
+  else fs.copyFileSync(sourceBinding, targetBinding)
+  windowsNativeCache?.save('better-sqlite3', cacheInputs, sourceBinding)
 }
 exports.prepareNativeModulesForElectron = prepareNativeModulesForElectron
 
@@ -191,7 +203,8 @@ exports.keepPackages = keepPackages
 
 function prepareSystemSpeechHelper(
   context,
-  buildNativeHelper = require('../../native/system-speech/scripts/build-native.cjs').buildNativeHelper
+  buildNativeHelper = require('../../native/system-speech/scripts/build-native.cjs').buildNativeHelper,
+  windowsNativeCache
 ) {
   const platform = platformToArch[context.packager.platform.name]
   const arch = Arch[context.arch]
@@ -202,9 +215,19 @@ function prepareSystemSpeechHelper(
     const destination = 'system-speech/cherry-system-speech.exe'
     const resources = (config.extraResources ?? []).filter((resource) => resource.to !== destination)
     if (arch === 'x64') {
-      buildNativeHelper(arch, platform)
+      const source = 'native/system-speech/dist/native/win32-x64/cherry-system-speech.exe'
+      const root = path.resolve(__dirname, '../..')
+      const helper = path.join(root, source)
+      const cacheInputs = () =>
+        ['scripts/build-native.cjs', 'windows/build.cmd', 'windows/SystemSpeechHelper.cpp'].map((file) =>
+          path.join(root, 'native/system-speech', file)
+        )
+      if (!windowsNativeCache?.restore('system-speech', cacheInputs, helper)) {
+        buildNativeHelper(arch, platform)
+        windowsNativeCache?.save('system-speech', cacheInputs, helper)
+      }
       resources.push({
-        from: 'native/system-speech/dist/native/win32-x64/cherry-system-speech.exe',
+        from: source,
         to: destination
       })
     }
@@ -227,12 +250,14 @@ exports.default = async function (context) {
   const arch = context.arch === Arch.arm64 ? 'arm64' : 'x64'
   const platformName = context.packager.platform.name
   const platform = platformToArch[platformName]
+  const windowsTest = WINDOWS_TEST_BUILD && platform === 'win32'
+  const windowsNativeCache = windowsTest && arch === 'x64' ? createWindowsTestNativeCache() : null
 
-  prepareSystemSpeechHelper(context)
+  prepareSystemSpeechHelper(context, undefined, windowsNativeCache)
 
-  await prepareNativeModulesForElectron(context)
+  await prepareNativeModulesForElectron(context, undefined, undefined, windowsNativeCache)
   buildSelectionPanel({ platform, arch })
-  buildExternalApp({ platform, arch, packaging: true })
+  if (!windowsTest) buildExternalApp({ platform, arch, packaging: true })
   assertPrebuiltPackages(platform, arch)
 
   if (WINDOWS_TEST_BUILD) {

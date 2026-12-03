@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/proposed/process/2026-12-02-myserver-windows-build-cache.md
+2026-12-02-myserver-windows-build-cache.md: 4cc04e07a080306f3a368cd1bb3c91c1981fe92b
+2026-12-02-myserver-windows-build-cache.zh.md: 1fbef01cf2a02311c01fda2b7b289bfc2c8e0a48

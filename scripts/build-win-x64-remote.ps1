@@ -6,6 +6,9 @@ param(
     [string]$BuildRoot = 'C:\Users\admin\source\repos\cherry-studio-build-20261016',
     [string[]]$RendererTest = @(),
     [string]$OutputDirectory,
+    [switch]$Rebuild,
+    [ValidateRange(0, 9)]
+    [int]$CompressionLevel = 1,
     [string]$WorkerRequest
 )
 
@@ -114,6 +117,12 @@ if ($WorkerRequest) {
         }
         $env:CI = '1'
         $env:NO_COLOR = '1'
+        $env:ELECTRON_BUILDER_COMPRESSION_LEVEL = [string]$request.compressionLevel
+        if (!$request.rebuild) {
+            $env:CHERRY_WINDOWS_BUILD_CACHE = Join-Path $root 'test-build-cache'
+        } else {
+            Remove-Item Env:CHERRY_WINDOWS_BUILD_CACHE -ErrorAction SilentlyContinue
+        }
         $env:VALIDATION_SKIP_WORKSPACE_BUILD = 'true'
         try {
             Invoke-BuildStage 'install' 'pnpm install --frozen-lockfile'
@@ -160,6 +169,7 @@ if ($WorkerRequest) {
     exit $result.exitCode
 }
 
+$overall = [Diagnostics.Stopwatch]::StartNew()
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $head = git rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { throw 'Could not resolve committed HEAD.' }
@@ -187,7 +197,14 @@ if ($LASTEXITCODE -ne 0 -or !$remote.directory) { throw 'Could not discover an i
 Write-Host "$($remote.computer) has $($remote.freeGiB) GiB free. Remote build logs: $($remote.directory)"
 $remoteDirectory = $remote.directory.Replace('\', '/')
 $transport = "${BuildHost}:$remoteDirectory"
-$request = @{ computer = $remote.computer; base = $remote.base; commit = $head; rendererTest = @($RendererTest) }
+$request = @{
+    computer = $remote.computer
+    base = $remote.base
+    commit = $head
+    rendererTest = @($RendererTest)
+    rebuild = [bool]$Rebuild
+    compressionLevel = $CompressionLevel
+}
 $temp = Join-Path ([IO.Path]::GetTempPath()) "cherry-$runName"
 New-Item -ItemType Directory -Path $temp | Out-Null
 $bundle = Join-Path $temp 'source.bundle'
@@ -227,16 +244,33 @@ try {
         if (Test-Path -LiteralPath $destination) {
             $destination = Join-Path $OutputDirectory ([IO.Path]::GetFileNameWithoutExtension($name) + "-$($runName.Substring(17)).exe")
         }
-        $download = Join-Path $temp ([IO.Path]::GetFileName($completed.installer))
+        $download = Join-Path $OutputDirectory ".$runName.installer.partial"
+        $downloadOptions = @('-B', '-o', 'ConnectTimeout=10')
+        $downloadSource = "${BuildHost}:$($completed.installer.Replace('\', '/'))"
         try {
-            & scp -B -o ConnectTimeout=10 "${BuildHost}:$($completed.installer.Replace('\', '/'))" $temp
+            $downloadTimer = [Diagnostics.Stopwatch]::StartNew()
+            & scp @downloadOptions -X buffer=131072 -X nrequests=128 $downloadSource $download
+            if ($LASTEXITCODE -ne 0) {
+                & scp @downloadOptions $downloadSource $download
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Could not download verified installer.' }
+            $downloadTimer.Stop()
+            $verificationTimer = [Diagnostics.Stopwatch]::StartNew()
             if ((Get-Item -LiteralPath $download).Length -ne $completed.installerBytes -or
                 (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $completed.installerSHA256) {
                 throw 'Downloaded installer does not match the remote size and checksum.'
             }
             Move-Item -LiteralPath $download -Destination $destination
+            $verificationTimer.Stop()
             Write-Host "Local installer: $destination"
+            $delivery = @{
+                seconds = [Math]::Round($overall.Elapsed.TotalSeconds, 2)
+                downloadSeconds = [Math]::Round($downloadTimer.Elapsed.TotalSeconds, 2)
+                verificationSeconds = [Math]::Round($verificationTimer.Elapsed.TotalSeconds, 2)
+                compressionLevel = $CompressionLevel
+                installerBytes = $completed.installerBytes
+            }
+            Write-Output "DELIVERY $($delivery | ConvertTo-Json -Compress)"
         } finally {
             if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
         }

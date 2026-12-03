@@ -2,6 +2,10 @@ const { spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
+const { createBuildCache } = require('./build-win-x64-cache')
+const { compileElectron } = require('./build-win-x64-electron')
+const { prepareWorkspace, checkTypes } = require('./build-win-x64-workspace')
+
 function run(stage, command, args, env, shell = process.platform === 'win32') {
   const started = performance.now()
   console.log(`[build:win:x64:test] ${stage} started`)
@@ -26,7 +30,13 @@ function verifyWorkspaceBetterSqlite3(env) {
     try {
       const Database = require(${JSON.stringify(betterSqlite3Entry)})
       const database = new Database(':memory:')
-      database.close()
+      try {
+        if (database.prepare('SELECT 42 AS value').get().value !== 42) {
+          throw new Error('Workspace SQLite returned an unexpected query result')
+        }
+      } finally {
+        database.close()
+      }
       console.log('[build:win:x64:test] better-sqlite3 Electron ABI verification passed')
     } catch (error) {
       console.error(error)
@@ -92,18 +102,17 @@ const env = {
   CHERRY_WINDOWS_TEST_BUILD: '1'
 }
 
-run('Workspace preparation', 'dotenv', ['pnpm', 'run', 'postinstall'], {
-  ...env,
-  VALIDATION_SKIP_WORKSPACE_BUILD: 'false'
-})
-run('Type checks', 'dotenv', ['pnpm', 'run', 'typecheck'], {
-  ...env,
-  VALIDATION_WORKSPACE_PREPARED: 'true'
-})
-run('Electron compilation', 'dotenv', ['-v', 'CHERRY_EDITION=global', '--', 'electron-vite', 'build'], env)
-run('Utility process compilation', 'dotenv', ['pnpm', 'run', 'build:utility-process'], env)
-run('Native rebuild', 'pnpm', ['run', 'rebuild:electron'], env)
-verifyWorkspaceBetterSqlite3(env)
+if (process.argv[2] === '--workspace') {
+  const cache = createBuildCache(env.CHERRY_WINDOWS_BUILD_CACHE)
+  prepareWorkspace(run, env, cache)
+  checkTypes(run, env, cache)
+  process.exit(0)
+}
+
+run('Workspace and type checks', 'dotenv', ['--', 'node', 'scripts/build-win-x64.js', '--workspace'], env)
+const cache = createBuildCache(env.CHERRY_WINDOWS_BUILD_CACHE)
+compileElectron(run, env, cache.enabled ? cache : null)
+if (!fs.existsSync(require('electron'))) run('Electron runtime installation', 'install-electron', [], env)
 run(
   'NSIS packaging',
   'electron-builder',
@@ -113,9 +122,11 @@ run(
     '--x64',
     '--config.compression=store',
     '--config.nsis.differentialPackage=false',
+    '--config.npmRebuild=false',
     '--publish',
     'never'
   ],
   env
 )
+verifyWorkspaceBetterSqlite3(env)
 verifyPackagedBetterSqlite3(env)
