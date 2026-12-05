@@ -25,6 +25,7 @@ import { toast } from '@renderer/services/toast'
 import { scrollIntoView } from '@renderer/utils/dom'
 import { cn } from '@renderer/utils/style'
 import { TRANSLATE_PROMPT } from '@shared/ai/prompts'
+import { isManagedCherryProviderId } from '@shared/data/presets/cherryai'
 import type { Model } from '@shared/data/types/model'
 import { isGenerateImageModel, isNonChatModel } from '@shared/utils/model'
 
@@ -156,6 +157,10 @@ const ModelSettings: FC<ModelSettingsProps> = ({
     (model: Model) => !isNonChatModel(model) && (modelFilter?.(model) ?? true),
     [modelFilter]
   )
+  const defaultModelPickerFilter = useCallback(
+    (model: Model) => !isManagedCherryProviderId(model.providerId) && chatModelFilter(model),
+    [chatModelFilter]
+  )
   const translateModelFilter = useCallback(
     (model: Model) => !isNonChatModel(model) && (modelFilter?.(model) ?? true),
     [modelFilter]
@@ -254,8 +259,8 @@ const ModelSettings: FC<ModelSettingsProps> = ({
             <DefaultModelSelector
               model={selectableDefaultModel}
               providers={providers}
-              filter={chatModelFilter}
-              showSubscriptionOffers={!modelFilter}
+              filter={defaultModelPickerFilter}
+              showSubscriptionOffers={false}
               compact={compact}
               onSelect={onSelectDefault}
               placeholder={t('settings.models.empty')}
