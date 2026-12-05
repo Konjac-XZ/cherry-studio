@@ -2,41 +2,10 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
-import TurndownService from 'turndown'
-import { gfm } from 'turndown-plugin-gfm'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 
-const turndown = new TurndownService({
-  bulletListMarker: '-',
-  codeBlockStyle: 'fenced',
-  emDelimiter: '*',
-  fence: '```',
-  headingStyle: 'atx',
-  hr: '---',
-  preformattedCode: true,
-  strongDelimiter: '**'
-})
-
-turndown.use(gfm)
-turndown.addRule('typoraCodeFence', {
-  filter: (node) =>
-    node.nodeName === 'PRE' && (node.classList?.contains('md-fences') || Boolean(node.querySelector('code'))),
-  replacement: (_content, node) => {
-    const pre = node
-    const code = pre.querySelector('code')
-    const raw = (code?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
-    const classes = [...Array.from(code?.classList ?? []), ...Array.from(pre.classList ?? [])]
-    const language =
-      code?.getAttribute('data-language') ??
-      code?.getAttribute('data-lang') ??
-      pre.getAttribute('data-language') ??
-      pre.getAttribute('data-lang') ??
-      classes.map((name) => name.match(/^(?:language-|lang-)(.+)$/)?.[1]).find(Boolean) ??
-      ''
-    return `\n\n\`\`\`${language}\n${raw}\n\`\`\`\n\n`
-  }
-})
+export { htmlToTranslateMarkdown } from './clipboardHtmlToMarkdown'
 
 const markdownFormatter = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkStringify, {
   bullet: '-',
@@ -59,8 +28,6 @@ export const formatClipboardMarkdown = (markdown: string): string => {
     return markdown
   }
 }
-
-export const htmlToTranslateMarkdown = (html: string): string => (html.trim() ? turndown.turndown(html).trimEnd() : '')
 
 export const shouldPreferPlainTextCodeBlock = (html: string, plainText: string): boolean => {
   if (!html || !plainText.trim()) return false

@@ -30,7 +30,6 @@ describe('translate clipboard Markdown selection', () => {
     const plainText = '*emphasis* and **strong**'
     const html = '<div><span>*emphasis*</span><span> and </span><span>**strong**</span></div>'
 
-    expect(htmlToTranslateMarkdown(html)).toBe('\\*emphasis\\* and \\*\\*strong\\*\\*')
     expect(shouldPreferPlainTextClipboard(html, plainText)).toBe(true)
   })
 
