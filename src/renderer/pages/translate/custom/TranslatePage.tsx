@@ -22,7 +22,7 @@ import { useCache } from '@data/hooks/useCache'
 import { useMultiplePreferences, usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import { useRightPanelActions, useRightPanelState } from '@renderer/components/chat/panes/Shell'
-import { CherryCloudModelSelector } from '@renderer/components/cherryCloud/CherryCloudModelSelector'
+import { ModelSelector } from '@renderer/components/ModelSelector'
 import { Navbar } from '@renderer/components/Navbar'
 import TranslateSettings from '@renderer/components/translate/TranslateSettings'
 import {
@@ -56,6 +56,7 @@ import {
   BABELDOC_TOOL_NAME,
   getBabelDocInstallationStatus
 } from '@shared/data/presets/binaryTools'
+import { isManagedCherryProviderId } from '@shared/data/presets/cherryai'
 import { isUniqueModelId, type Model as SelectorModel, type UniqueModelId } from '@shared/data/types/model'
 import type { TranslateHistory } from '@shared/data/types/translate'
 import { AbsoluteFilePathSchema } from '@shared/types/file'
@@ -840,7 +841,9 @@ const TranslatePageContent: FC = () => {
 
   const modelSelectorFilter = useCallback(
     (model: SelectorModel) =>
-      !isNonChatModel(model) && (!isPdfMode || babelDoc.availability === 'missing' || isGatewayRoutableModel(model)),
+      !isManagedCherryProviderId(model.providerId) &&
+      !isNonChatModel(model) &&
+      (!isPdfMode || babelDoc.availability === 'missing' || isGatewayRoutableModel(model)),
     [babelDoc.availability, isPdfMode]
   )
 
@@ -1075,13 +1078,12 @@ const TranslatePageContent: FC = () => {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <CherryCloudModelSelector
+              <ModelSelector
                 multiple={false}
                 selectionType="id"
                 value={selectedModelId}
                 onSelect={handleModelIdSelect}
                 filter={modelSelectorFilter}
-                forUtilityTask
                 showTagFilter={false}
                 showPinnedModels
                 align="end"

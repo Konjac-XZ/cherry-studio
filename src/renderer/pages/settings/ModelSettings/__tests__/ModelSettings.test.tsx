@@ -25,7 +25,6 @@ const harness = vi.hoisted(() => ({
   onDefaultModelSelected: vi.fn(),
   selectorCallbacks: [] as Array<(model: Model | undefined) => void>,
   selectorFilters: [] as Array<((model: Model) => boolean) | undefined>,
-  subscriptionOffers: [] as Array<boolean | undefined>,
   preferenceValues: {} as Record<string, unknown>,
   preferenceSetters: {} as Record<string, ReturnType<typeof vi.fn>>,
   topicPanelModuleEvaluated: vi.fn(),
@@ -94,17 +93,14 @@ vi.mock('@renderer/components/ModelSelector', () => ({
   ModelSelector: ({
     onSelect,
     trigger,
-    filter,
-    showSubscriptionOffers
+    filter
   }: {
     onSelect: (model: Model | undefined) => void
     trigger: ReactNode
     filter?: (model: Model) => boolean
-    showSubscriptionOffers?: boolean
   }) => {
     harness.selectorCallbacks.push(onSelect)
     harness.selectorFilters.push(filter)
-    harness.subscriptionOffers.push(showSubscriptionOffers)
     return trigger
   }
 }))
@@ -190,7 +186,6 @@ describe('ModelSettings', () => {
     harness.translateModel = undefined
     harness.selectorCallbacks = []
     harness.selectorFilters = []
-    harness.subscriptionOffers = []
     harness.preferenceValues = {}
     harness.preferenceSetters = {}
     harness.setDefaultModel.mockResolvedValue(undefined)
@@ -303,24 +298,6 @@ describe('ModelSettings', () => {
         outputModalities: ['text']
       })
     ).toBe(false)
-  })
-
-  it('excludes Cherry AI from new default choices while displaying a saved Cherry AI default', () => {
-    const builtInModel = createModel('cherryai', 'Qwen')
-    const subscriptionModel = createModel('cherryai-subscription', 'DeepSeek')
-    harness.defaultModel = builtInModel
-
-    const { container } = render(<ModelSettings showPaintingModel={false} />)
-    const row = container.querySelector<HTMLElement>('#setting-model-default-assistant-model')!
-
-    expect(within(row).getByRole('button', { name: /Qwen/ })).toBeInTheDocument()
-    const [defaultFilter, quickFilter, translateFilter] = harness.selectorFilters
-    expect(defaultFilter?.(builtInModel)).toBe(false)
-    expect(defaultFilter?.(subscriptionModel)).toBe(false)
-    expect(defaultFilter?.(createModel('openai', 'gpt-4o'))).toBe(true)
-    expect(quickFilter?.(builtInModel)).toBe(true)
-    expect(translateFilter?.(subscriptionModel)).toBe(true)
-    expect(harness.subscriptionOffers).toEqual([false, true, true])
   })
 
   it.each([

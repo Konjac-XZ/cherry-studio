@@ -1,4 +1,5 @@
 import { MockUseCacheUtils } from '@test-mocks/renderer/useCache'
+import { mockUseQuery } from '@test-mocks/renderer/useDataApi'
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,6 +7,7 @@ import type React from 'react'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type * as ModelSelectorModule from '@renderer/components/ModelSelector'
 import type * as TranslateHooks from '@renderer/hooks/translate'
 import { toast } from '@renderer/services/toast'
 import { translationWorkspaceService } from '@renderer/services/translation'
@@ -71,6 +73,7 @@ const loggerWarnMock = vi.hoisted(() => vi.fn())
 const loggerErrorMock = vi.hoisted(() => vi.fn())
 const clipboardWriteTextMock = vi.hoisted(() => vi.fn())
 const modelSelectorMock = vi.hoisted(() => vi.fn())
+const useRealModelSelector = vi.hoisted(() => ({ value: false }))
 const languageBarMock = vi.hoisted(() => vi.fn())
 const translateInputPaneMock = vi.hoisted(() => vi.fn())
 const translateOutputPaneMock = vi.hoisted(() => vi.fn())
@@ -131,11 +134,25 @@ vi.mock('@renderer/components/Navbar', () => ({
   NavbarCenter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }))
 
-vi.mock('@renderer/components/cherryCloud/CherryCloudModelSelector', () => ({
-  CherryCloudModelSelector: (props: { trigger: React.ReactNode }) => {
-    modelSelectorMock(props)
-    return <>{props.trigger}</>
+vi.mock('@renderer/components/ModelSelector', async (importOriginal) => {
+  const actual = await importOriginal<typeof ModelSelectorModule>()
+  return {
+    ...actual,
+    ModelSelector: (props: React.ComponentProps<typeof actual.ModelSelector>) => {
+      modelSelectorMock(props)
+      return useRealModelSelector.value ? <actual.ModelSelector {...props} /> : <>{props.trigger}</>
+    }
   }
+})
+
+vi.mock('@renderer/components/VirtualList', () => ({
+  DynamicVirtualList: ({
+    list,
+    children
+  }: {
+    list: { key: string }[]
+    children: (item: { key: string }, index: number) => React.ReactNode
+  }) => list.map((item, index) => <div key={item.key}>{children(item, index)}</div>)
 }))
 
 vi.mock('@renderer/components/chat/trace/TracePane', () => ({
@@ -201,6 +218,7 @@ vi.mock('@renderer/hooks/useFileProcessingTask', () => ({
 
 vi.mock('@renderer/hooks/useModel', () => ({
   useModels: () => ({
+    refetch: vi.fn(),
     models: [
       {
         id: 'openai::gpt-4.1',
@@ -215,7 +233,19 @@ vi.mock('@renderer/hooks/useModel', () => ({
         name: 'Directional',
         capabilities: [],
         isHidden: false
-      }
+      },
+      ...(useRealModelSelector.value
+        ? [
+            { id: 'cherryai::qwen', providerId: 'cherryai', name: 'Cherry Qwen', capabilities: [], isHidden: false },
+            {
+              id: 'cherryai-subscription::deepseek',
+              providerId: 'cherryai-subscription',
+              name: 'Cherry DeepSeek',
+              capabilities: [],
+              isHidden: false
+            }
+          ]
+        : [])
     ]
   })
 }))
@@ -643,6 +673,7 @@ describe('TranslatePage', () => {
 
   afterEach(() => {
     cleanup()
+    useRealModelSelector.value = false
     translationWorkspaceService.resetForTests()
   })
 
@@ -650,6 +681,38 @@ describe('TranslatePage', () => {
     render(<TranslatePage />)
 
     expect(modelSelectorMock).toHaveBeenCalledWith(expect.objectContaining({ showTagFilter: false }))
+  })
+
+  it('shows configured providers in the toolbar popover without CherryAI models or subscription rows', async () => {
+    useRealModelSelector.value = true
+    MockUsePreferenceUtils.setPreferenceValue('feature.translate.model_id', 'openai::gpt-4.1')
+    const providers = ['openai', 'cherryai', 'cherryai-subscription'].map((id) => ({
+      id,
+      name: id === 'openai' ? 'OpenAI' : 'CherryAI',
+      apiKeys: [],
+      authType: 'api-key',
+      settings: {},
+      isEnabled: true
+    }))
+    await mockUseQuery.withImplementation(
+      (path: string) => ({
+        data: path === '/providers' ? providers : [],
+        isLoading: false,
+        isRefreshing: false,
+        refetch: vi.fn(async () => undefined),
+        mutate: vi.fn(async () => undefined)
+      }),
+      async () => {
+        render(<TranslatePage />)
+        await userEvent.click(screen.getByRole('button', { name: 'GPT-4.1' }))
+        expect(await screen.findByTestId('model-selector-item-openai::gpt-4.1')).toBeInTheDocument()
+        expect(screen.getByText('models.action.configure_custom')).toBeInTheDocument()
+        expect(screen.queryByText('CherryAI')).not.toBeInTheDocument()
+        expect(screen.queryByTestId('model-selector-item-cherryai::qwen')).not.toBeInTheDocument()
+        expect(screen.queryByTestId('model-selector-item-cherryai-subscription::deepseek')).not.toBeInTheDocument()
+        expect(screen.queryByText('models.type.subscription')).not.toBeInTheDocument()
+      }
+    )
   })
 
   it('keeps primary actions and the model control in a narrow toolbar', () => {
