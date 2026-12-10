@@ -99,8 +99,11 @@ function useMainRouteEventBridge(handleRoute: (path: string) => void) {
  *   re-attached (openTabInMainWindow rebuilt the window around it); same
  *   request-id dedupe, delivered to `attachTab`.
  *
- * Settings, Translate and Notes requests reuse their existing page tab.
+ * Settings, Translate and Notes requests reuse their page tab. Bare Knowledge, Chat and Agents
+ * requests activate an existing tab and preserve its selected entity.
  */
+const BARE_REUSED_ROUTES: ReadonlySet<string> = new Set(['/app/knowledge', '/app/chat', '/app/agents'])
+
 export function useMainWindowNavigation() {
   const openSettingsRoute = useOpenSettingsRoute()
   const { attachTab, openTab, tabs, updateTab, setActiveTab, activeTabId, closeTabs } = useTabs()
@@ -148,11 +151,20 @@ export function useMainWindowNavigation() {
         } else {
           pendingNotesTabIdRef.current = openTab(to)
         }
+      } else if (BARE_REUSED_ROUTES.has(to)) {
+        // A bare request carries no entity to show. An open tab of that route always has a query appended
+        // (the Knowledge page writes `?baseId=`), so exact-URL dedupe would open another tab. Activate the
+        // open one and leave its URL alone: resetting it to the bare path would drop its selection.
+        const openTabOfRoute =
+          tabs.find((tab) => tab.id === activeTabId && tab.type === 'route' && tab.url.split('?')[0] === to) ??
+          tabs.find((tab) => tab.type === 'route' && tab.url.split('?')[0] === to)
+        if (openTabOfRoute) setActiveTab(openTabOfRoute.id)
+        else openTab(to)
       } else {
         openTab(to)
       }
     },
-    [openSettingsRoute, openTab, tabs, updateTab, setActiveTab]
+    [openSettingsRoute, openTab, tabs, activeTabId, updateTab, setActiveTab]
   )
 
   useEffect(() => {

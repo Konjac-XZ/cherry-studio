@@ -18,7 +18,6 @@ const RENDERER_CATALOG_DIRECTORY = 'src/renderer/i18n/locales'
 const RENDERER_CUSTOM_DIRECTORY = 'src/renderer/i18n/custom-locales'
 const RENDERER_OVERRIDE_DIRECTORY = 'src/renderer/i18n/custom-locales/overrides'
 const CHINESE_LOCALES = ['zh-cn', 'zh-tw']
-const ALLOWED_EMPTY_SOURCE_KEYS = new Set(['src/renderer/i18n/locales:settings.provider.oauth.provided_by_suffix'])
 const BLOCK_TAG_PATTERN =
   /<\/?(?:address|article|aside|blockquote|br|div|footer|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|td|th|tr|ul)\b[^>]*>/gi
 const INLINE_TAG_PATTERN = /<\/?(?:[A-Za-z][\w-]*|\d+)(?:\s[^<>]*?)?\s*\/?>/g
@@ -141,8 +140,7 @@ export const checkTranslationValues = (): { checked: number; failures: string[] 
 
     for (const [key, source] of Object.entries(base)) {
       checked++
-      const allowedEmpty = !source.trim() && ALLOWED_EMPTY_SOURCE_KEYS.has(`${catalogDirectory}:${key}`)
-      const reason = allowedEmpty ? null : validateSource(source)
+      const reason = validateSource(source)
       if (reason) failures.push(`${catalogDirectory}/${BASE_LOCALE}.json ${key}: ${reason}`)
     }
 

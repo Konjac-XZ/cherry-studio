@@ -9,7 +9,6 @@ import { isCompatibleForkMigrationChain, readAppliedForkChain } from '@data/db/f
 import { isCompatibleRestoreChain } from '@data/db/forkRestoreMigrationChain'
 import { loggerService } from '@logger'
 
-import type { AppliedMigration } from './appliedChain'
 import { checkpointTruncateAssert } from './checkpoint'
 import { hashDbFile } from './hashDbFile'
 import type { PromotionStep, RestoreJournal } from './restoreJournal'
@@ -211,7 +210,8 @@ async function promoteStaged(journal: StagedJournal): Promise<void> {
         'live fingerprint mismatch — the DB changed after staging (write-gate leak or external writer)'
       )
     }
-    if (!chainIsBundledPrefix(journal.db.chain)) {
+    const bundled = readMigrationFiles({ migrationsFolder: application.getPath('app.database.migrations') })
+    if (!isCompatibleRestoreChain(journal.db.chain, bundled)) {
       return expire(ctx, 'journal chain is not a prefix of the bundled migration chain (fork or ahead-of-code DB)')
     }
     const work = new Database(ctx.workPath, { readonly: true, fileMustExist: true })
@@ -283,18 +283,6 @@ async function fingerprintMatches(livePath: string, expected: string): Promise<b
     sqlite.close()
   }
   return (await hashDbFile(livePath)) === expected
-}
-
-/**
- * The journal chain (work's actual applied sequence) must be a prefix of the
- * app's bundled sequence or its recognized personal-preview history. Item-wise
- * comparison catches forks even when their tips match.
- * A strict prefix is VALID: the app being ahead by a patch migration simply
- * means DbService.onInit will migrate the promoted DB forward.
- */
-function chainIsBundledPrefix(chain: readonly AppliedMigration[]): boolean {
-  const bundled = readMigrationFiles({ migrationsFolder: application.getPath('app.database.migrations') })
-  return isCompatibleRestoreChain(chain, bundled)
 }
 
 function expire(ctx: PromotionContext, reason: string): void {

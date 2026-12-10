@@ -92,21 +92,6 @@ export const AssistantSettingsSchema = z.object({
   /** Absent = no constraint; see `AssistantReplyLanguageSchema`. */
   replyLanguage: AssistantReplyLanguageSchema.optional(),
 
-  /** User-defined model parameters (e.g. {"top_k": 40, "repetition_penalty": 1.1}).
-   *  Discriminated union on `type` ensures `value` is type-safe:
-   *  - `string` → string value, rendered as text input
-   *  - `number` → number value, rendered as number spinner
-   *  - `boolean` → boolean value, rendered as toggle
-   *  - `json` → arbitrary JSON value, rendered as JSON editor */
-  customParameters: z.array(
-    z.discriminatedUnion('type', [
-      z.object({ name: z.string(), type: z.literal('string'), value: z.string() }),
-      z.object({ name: z.string(), type: z.literal('number'), value: z.number() }),
-      z.object({ name: z.string(), type: z.literal('boolean'), value: z.boolean() }),
-      z.object({ name: z.string(), type: z.literal('json'), value: z.unknown() })
-    ])
-  ),
-
   /** Provider-qualified model IDs selected in the chat multi-model control. */
   mentionedModelIds: z.array(UniqueModelIdSchema).optional(),
 
@@ -143,8 +128,7 @@ export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
   maxToolCalls: 100,
   enableMaxToolCalls: true,
   enableWebSearch: false,
-  enableGenerateImage: false,
-  customParameters: []
+  enableGenerateImage: false
 }
 
 // ============================================================================

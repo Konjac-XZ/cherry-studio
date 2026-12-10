@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import IconButton from './IconButton'
+import IconButton from '@renderer/components/translate/IconButton'
 
 export type FloatingAction = {
   disabled?: boolean

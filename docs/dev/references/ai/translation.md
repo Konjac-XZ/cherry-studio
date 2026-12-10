@@ -9,7 +9,9 @@ sources:
   - src/main/services/translate/forkTranslateListeners.ts
   - src/main/services/translate/forkTranslatePolicy.ts
   - src/main/services/translate/translateRequestOptions.ts
+  - src/main/data/translateLanguagePreferences.ts
   - src/renderer/components/translate/TranslateSettings.tsx
+  - src/renderer/components/translate/useTranslateReasoningEffort.ts
   - src/renderer/pages/home/messages/homeMessageListAdapter.tsx
 ---
 
@@ -137,6 +139,10 @@ translation through its normal message parts and owns the writes described above
 Translate history is owned separately by the Translate page after preprocessing:
 the stored source is the authoritative processed source, not the raw clipboard
 value. `translate.open` does not write `translate_history` rows.
+
+Deleting a custom language repairs saved selections that refer to it before
+removing it from the catalog. A deleted native language is cleared, so the
+existing native-language fallback applies.
 
 ## Validation
 

@@ -329,7 +329,7 @@ vi.mock('@renderer/utils/translate', async (importOriginal) => ({
   translateText: translateCoreMock.translateText
 }))
 
-vi.mock('../../components/IconButton', () => ({
+vi.mock('@renderer/components/translate/IconButton', () => ({
   default: (props: React.ComponentProps<'button'> & { active?: boolean; size?: string }) => {
     const { active, children, size, ...buttonProps } = props
     void active

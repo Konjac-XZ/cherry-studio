@@ -94,6 +94,7 @@ vi.mock('@cherrystudio/ui', async () => {
     },
     CustomTag: passthrough('span'),
     Flex: passthrough('div'),
+    HelpTooltip: ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children),
     InfoTooltip: ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children),
     Input: (props: any) => React.createElement('input', props),
     MenuItem: ({ active, icon, label, onClick, ...props }: any) => {
@@ -227,6 +228,7 @@ vi.mock('@renderer/components/SettingsPrimitives', async () => {
     SettingRowTitle: passthrough('div'),
     SettingsContentBody: passthrough('main'),
     SettingsContentColumn: passthrough('main'),
+    SettingsPageHeader: ({ title }: { title: React.ReactNode }) => React.createElement('h1', null, title),
     SettingTitle: passthrough('h2')
   }
 })

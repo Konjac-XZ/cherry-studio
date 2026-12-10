@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@cherrystudio/ui'
 import { formatDateTime } from '@renderer/utils/time'
 
-import { type BashOutputToolInput, type BashOutputToolOutput, AgentToolsType } from '../shared/agentToolTypes'
-import { ToolHeader, TruncatedIndicator } from '../shared/GenericTools'
+import type { BashOutputToolInput, BashOutputToolOutput } from '../shared/agentToolTypes'
+import { AgentToolsType } from '../shared/agentToolTypes'
+import { TruncatedIndicator } from '../shared/GenericTools'
 import type { ToolDisclosureItem } from '../shared/ToolDisclosure'
 import { truncateOutput } from '../shared/truncateOutput'
+import ToolHeader from '../ToolHeader'
 import { TerminalOutput } from './TerminalOutput'
 
 interface ParsedBashOutput {

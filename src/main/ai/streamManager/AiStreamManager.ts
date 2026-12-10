@@ -1131,7 +1131,7 @@ export class AiStreamManager extends BaseService {
     /** Which layer owns history shaping; omitted means Cherry-managed. */
     contextOwner?: ContextOwner
     replayProviderState?: boolean
-    retryOutputTokenLimit?: boolean
+    repairRejectedRequest?: boolean
     /** Explicit reasoning selection; 'none' disables thinking when the model's wire profile supports off. */
     reasoningEffort?: ReasoningEffortOption
     serviceTier?: ServiceTierSelection
@@ -1167,7 +1167,7 @@ export class AiStreamManager extends BaseService {
       callOverrides: input.callOverrides,
       contextOwner: input.contextOwner,
       replayProviderState: input.replayProviderState,
-      retryOutputTokenLimit: input.retryOutputTokenLimit,
+      repairRejectedRequest: input.repairRejectedRequest,
       reasoningEffort: input.reasoningEffort,
       serviceTier: input.serviceTier,
       fastMode: input.fastMode,
@@ -1466,6 +1466,14 @@ export class AiStreamManager extends BaseService {
       } else if (exec.finalMessage) {
         exec.finalMessage = withResolvedApprovals(exec.finalMessage, exec)
         this.projections.get(topicId)?.accumulate(exec.modelId, exec.attemptId, exec.finalMessage)
+      }
+      for (const [id, listener] of stream.listeners) {
+        if (!listener.isAlive()) continue
+        try {
+          listener.onApprovalResolved?.(approvalId, toolCallId, approved)
+        } catch (err) {
+          logger.warn('Listener threw', { topicId, listenerId: id, event: 'onApprovalResolved', err })
+        }
       }
       if (pendingApprovals.size === 0) pendingApprovalFlipped = true
     }

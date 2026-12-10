@@ -7,6 +7,9 @@ interface UseMentionedModelSelectorParams {
   enabled: boolean | undefined
   runtimeModel: Model | undefined
   runtimeModelPending: boolean
+  /** Model last used in this topic; seeds the selector when the topic is opened. */
+  topicLastModel?: Model
+  topicLastModelPending?: boolean
   selectedAssistantId: string | null
   topicId: string
   mentionedModels: Model[]
@@ -42,6 +45,8 @@ export function useChatMentionedModels({
   enabled,
   runtimeModel,
   runtimeModelPending,
+  topicLastModel,
+  topicLastModelPending = false,
   selectedAssistantId,
   topicId,
   mentionedModels,
@@ -59,6 +64,7 @@ export function useChatMentionedModels({
   const mentionedModelMultiSelectModeRef = useRef(mentionedModelMultiSelectMode)
   const mentionedModelSelectorValueRef = useRef(mentionedModelSelectorValue)
   const mentionedModelsRef = useRef(mentionedModels)
+  const explicitSelectionScopeRef = useRef<string | null>(null)
   const selectorScopeKeyRef = useRef<string | null>(null)
   const persistedResolutionKeyRef = useRef<string | null>(null)
   mentionedModelMultiSelectModeRef.current = mentionedModelMultiSelectMode
@@ -74,7 +80,14 @@ export function useChatMentionedModels({
   )
 
   const initializeMentionedModelSelector = useEffectEvent(
-    (isInitialSelection: boolean, preserveExplicitSelection: boolean, selectedModel?: Model) => {
+    (
+      isInitialSelection: boolean,
+      preserveExplicitSelection: boolean,
+      selectedModel?: Model,
+      ownsPendingSelection = false
+    ) => {
+      // A pending-history edit owns the whole selector, including mode and an empty value.
+      if (ownsPendingSelection) return
       const currentMentionedModels = mentionedModelsRef.current
       const keepCurrentSelection = preserveExplicitSelection && currentMentionedModels.length > 0
       setMentionedModelSelectorValue(
@@ -97,6 +110,7 @@ export function useChatMentionedModels({
       mentionedModelSelectorInitKeyRef.current = null
       selectorScopeKeyRef.current = null
       persistedResolutionKeyRef.current = null
+      explicitSelectionScopeRef.current = null
       setMentionedModelSelectorValue((currentModels) => (currentModels.length === 0 ? currentModels : []))
       setMentionedModelMultiSelectMode((currentEnabled) => (currentEnabled ? false : currentEnabled))
       return
@@ -111,43 +125,57 @@ export function useChatMentionedModels({
     }
 
     const selectorScopeKey = `${topicId}:${selectedAssistantId ?? 'no-assistant'}`
-    const persistedIdSet = new Set(persistedModelIds)
-    const resolvedPersistedModels = availableModels.filter((model) => persistedIdSet.has(model.id))
+    const isNewSelectorScope = selectorScopeKeyRef.current !== selectorScopeKey
+    const ownsPendingSelection = isNewSelectorScope && explicitSelectionScopeRef.current === selectorScopeKey
+    const availableModelsById =
+      persistedModelIds.length > 0 ? new Map(availableModels.map((model) => [model.id, model])) : null
+    const resolvedPersistedModels = persistedModelIds.flatMap((id) => {
+      const model = availableModelsById?.get(id)
+      return model ? [model] : []
+    })
     const resolvedPersistedIds = resolvedPersistedModels.map((model) => model.id)
     const persistedResolutionKey = `${selectorScopeKey}:${persistedModelIds.join(',')}=>${resolvedPersistedIds.join(',')}`
-    const isSameSelectorScope = selectorScopeKeyRef.current === selectorScopeKey
+    if (isNewSelectorScope && topicLastModelPending && (!resolvedPersistedModels.length || ownsPendingSelection)) return
 
-    if (selectedAssistantId && persistedResolutionKeyRef.current !== persistedResolutionKey) {
-      const isFirstSelectorScope = selectorScopeKeyRef.current === null
-      const currentMentionedModels = mentionedModelsRef.current
-      const restoredModels =
-        resolvedPersistedModels.length > 0 || !isFirstSelectorScope ? resolvedPersistedModels : currentMentionedModels
-      persistedResolutionKeyRef.current = persistedResolutionKey
-      selectorScopeKeyRef.current = selectorScopeKey
-      mentionedModelSelectorInitKeyRef.current = `${selectorScopeKey}:${runtimeModel?.id ?? 'no-model'}`
-      if (!haveSameModelIds(currentMentionedModels, restoredModels)) setMentionedModels(restoredModels)
-      setMentionedModelSelectorValue(restoredModels.length > 0 ? restoredModels : runtimeModel ? [runtimeModel] : [])
-      if (!isSameSelectorScope) setMentionedModelMultiSelectMode(false)
-      if (resolvedPersistedIds.length !== persistedModelIds.length) {
-        void onPersistModelIds?.(resolvedPersistedIds)
+    const initializationKey = `${selectorScopeKey}:${runtimeModel?.id ?? 'no-model'}`
+    if (isNewSelectorScope) explicitSelectionScopeRef.current = null
+    if (ownsPendingSelection) persistedResolutionKeyRef.current = persistedResolutionKey
+    if (selectedAssistantId && resolvedPersistedModels.length > 0 && !ownsPendingSelection) {
+      if (persistedResolutionKeyRef.current !== persistedResolutionKey) {
+        persistedResolutionKeyRef.current = persistedResolutionKey
+        if (!haveSameModelIds(mentionedModelsRef.current, resolvedPersistedModels)) {
+          setMentionedModels(resolvedPersistedModels)
+        }
+        setMentionedModelSelectorValue(resolvedPersistedModels)
+        if (isNewSelectorScope) setMentionedModelMultiSelectMode(false)
+        if (resolvedPersistedIds.length !== persistedModelIds.length) void onPersistModelIds?.(resolvedPersistedIds)
       }
+      selectorScopeKeyRef.current = selectorScopeKey
+      mentionedModelSelectorInitKeyRef.current = initializationKey
       return
     }
 
-    const initializationKey = `${selectorScopeKey}:${runtimeModel?.id ?? 'no-model'}`
+    if (selectedAssistantId && !ownsPendingSelection && persistedResolutionKeyRef.current !== persistedResolutionKey) {
+      persistedResolutionKeyRef.current = persistedResolutionKey
+      if (persistedModelIds.length > 0) void onPersistModelIds?.([])
+    }
     if (mentionedModelSelectorInitKeyRef.current === initializationKey) return
 
     const isInitialSelection = mentionedModelSelectorInitKeyRef.current === null
+    const seedModel = isNewSelectorScope ? (topicLastModel ?? runtimeModel) : runtimeModel
     mentionedModelSelectorInitKeyRef.current = initializationKey
     selectorScopeKeyRef.current = selectorScopeKey
     initializeMentionedModelSelector(
       isInitialSelection,
-      Boolean(preserveExplicitSelectionOnRuntimeChange && isSameSelectorScope),
-      runtimeModel
+      Boolean(preserveExplicitSelectionOnRuntimeChange && !isNewSelectorScope),
+      seedModel,
+      ownsPendingSelection
     )
   }, [
     runtimeModel,
     runtimeModelPending,
+    topicLastModel,
+    topicLastModelPending,
     selectedAssistantId,
     topicId,
     enabled,
@@ -161,6 +189,7 @@ export function useChatMentionedModels({
 
   const handleMentionedModelsSelect = useCallback(
     (nextModels: Model[]) => {
+      explicitSelectionScopeRef.current = `${topicId}:${selectedAssistantId ?? 'no-assistant'}`
       setMentionedModelSelectorValue(nextModels)
       if (mentionedModelMultiSelectModeRef.current) {
         setMentionedModels(nextModels)
@@ -176,11 +205,12 @@ export function useChatMentionedModels({
         persistModels([])
       }
     },
-    [onModelSelect, persistModels, setMentionedModels]
+    [onModelSelect, persistModels, selectedAssistantId, setMentionedModels, topicId]
   )
 
   const handleMentionedModelMultiSelectModeChange = useCallback(
     (nextEnabled: boolean) => {
+      explicitSelectionScopeRef.current = `${topicId}:${selectedAssistantId ?? 'no-assistant'}`
       mentionedModelMultiSelectModeRef.current = nextEnabled
       setMentionedModelMultiSelectMode(nextEnabled)
 
@@ -193,7 +223,7 @@ export function useChatMentionedModels({
       setMentionedModels(collapsedModels)
       persistModels(collapsedModels)
     },
-    [persistModels, setMentionedModels]
+    [persistModels, selectedAssistantId, setMentionedModels, topicId]
   )
 
   const handleMentionedModelSelectorRestore = useCallback(() => {
@@ -218,9 +248,10 @@ export function useChatMentionedModels({
 
   const restoreMentionedModelDraft = useCallback(
     (models: Model[], multiSelectMode: boolean) => {
+      explicitSelectionScopeRef.current = `${topicId}:${selectedAssistantId ?? 'no-assistant'}`
       restoreMentionedModelSelection(models, models, multiSelectMode)
     },
-    [restoreMentionedModelSelection]
+    [restoreMentionedModelSelection, topicId, selectedAssistantId]
   )
 
   return {

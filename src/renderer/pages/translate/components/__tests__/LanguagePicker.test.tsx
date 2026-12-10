@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import LanguagePicker from '../LanguagePicker'
+import LanguagePicker from '@renderer/components/translate/LanguagePicker'
+
 import { createLanguagesHookResult } from './testUtils'
 
 const mockUseLanguages = vi.fn()
@@ -10,8 +11,10 @@ vi.mock('@renderer/hooks/translate', () => ({
   useLanguages: () => mockUseLanguages()
 }))
 
-vi.mock('@cherrystudio/ui', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>()
+vi.mock('@cherrystudio/ui', async () => {
+  const { ScrollArea } = await vi.importActual<typeof import('@cherrystudio/ui/components/primitives/scroll-area')>(
+    '@cherrystudio/ui/components/primitives/scroll-area'
+  )
   const { createContext, use, cloneElement, isValidElement } = await import('react')
   type Ctx = { open: boolean; onOpenChange: (next: boolean) => void }
   const PopoverContext = createContext<Ctx>({ open: false, onOpenChange: () => {} })
@@ -55,7 +58,7 @@ vi.mock('@cherrystudio/ui', async (importOriginal) => {
     return open ? <div data-testid="popover-content">{children}</div> : null
   }
 
-  return { ...actual, Popover, PopoverTrigger, PopoverContent }
+  return { Popover, PopoverTrigger, PopoverContent, ScrollArea }
 })
 
 describe('LanguagePicker', () => {

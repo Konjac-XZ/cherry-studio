@@ -5,9 +5,9 @@ import { useTranslation } from 'react-i18next'
 
 import { Button, ScrollArea } from '@cherrystudio/ui'
 import { AppMarkdown } from '@renderer/components/markdown'
+import IconButton from '@renderer/components/translate/IconButton'
 import { readTextAloud } from '@renderer/services/voice'
 
-import IconButton from './IconButton'
 import { TranslationOutputContent } from './TranslationOutputContent'
 import { useCopyTranslationImage } from './useCopyTranslationImage'
 

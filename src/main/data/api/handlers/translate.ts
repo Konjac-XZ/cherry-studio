@@ -5,6 +5,7 @@
  * All input validation happens here at the system boundary.
  */
 
+import { application } from '@application'
 import { translateGlossaryService } from '@data/services/TranslateGlossaryService'
 import { translateHistoryService } from '@data/services/TranslateHistoryService'
 import { translateLanguageService } from '@data/services/TranslateLanguageService'
@@ -70,6 +71,7 @@ export const translateHandlers: HandlersFor<TranslateSchemas> = {
       return translateLanguageService.update(params.langCode, parsed)
     },
     DELETE: async ({ params }) => {
+      await application.get('PreferenceService').repairTranslateLanguagePreferences(params.langCode)
       translateLanguageService.delete(params.langCode)
       return undefined
     }

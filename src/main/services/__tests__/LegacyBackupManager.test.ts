@@ -2,9 +2,12 @@ import type * as CryptoModule from 'node:crypto'
 import { Readable, Writable } from 'node:stream'
 import type * as PathModule from 'path'
 
+import { resolveMigrationsPath } from '@test-helpers/db/internal/migrationsPath'
+import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ForkMigrations from '@data/db/fork/migrations'
+import type * as AppliedChain from '@main/data/db/restore/appliedChain'
 import type * as FileUtils from '@main/utils/file'
 import {
   BACKUP_ACTIVE_WRITERS_ERROR_CODE,
@@ -179,7 +182,8 @@ vi.mock('@main/data/db/restore/checkpoint', () => ({
   checkpointTruncateAssert: mockCheckpointTruncateAssert
 }))
 
-vi.mock('@main/data/db/restore/appliedChain', () => ({
+vi.mock('@main/data/db/restore/appliedChain', async (importOriginal) => ({
+  ...(await importOriginal<typeof AppliedChain>()),
   readAppliedChain: mockReadAppliedChain
 }))
 
@@ -244,11 +248,9 @@ vi.mock('fs-extra', () => ({
     writeJson: vi.fn(),
     createWriteStream: vi.fn(),
     createReadStream: vi.fn(),
-    lstatSync: vi.fn(),
-    readdirSync: vi.fn(),
-    openSync: vi.fn(),
-    fsyncSync: vi.fn(),
-    closeSync: vi.fn(),
+    open: vi.fn(),
+    fsync: vi.fn(),
+    close: vi.fn(),
     existsSync: vi.fn(),
     promises: {
       mkdir: vi.fn(),
@@ -273,11 +275,9 @@ vi.mock('fs-extra', () => ({
   writeJson: vi.fn(),
   createWriteStream: vi.fn(),
   createReadStream: vi.fn(),
-  lstatSync: vi.fn(),
-  readdirSync: vi.fn(),
-  openSync: vi.fn(),
-  fsyncSync: vi.fn(),
-  closeSync: vi.fn(),
+  open: vi.fn(),
+  fsync: vi.fn(),
+  close: vi.fn(),
   existsSync: vi.fn(),
   promises: {
     mkdir: vi.fn(),
@@ -319,6 +319,7 @@ vi.mock('@application', () => ({
         'app.userdata': '/mock/userData',
         'app.userdata.data': '/mock/userData/Data',
         'app.database.file': '/mock/userData/Data/cherrystudio.sqlite',
+        'app.database.migrations': resolveMigrationsPath(),
         'feature.backup.temp': '/mock/temp/backup',
         'feature.backup.restore.file': '/mock/userData/Data/restore-journal.json',
         'feature.backup.restore.staging': '/mock/userData/restore-staging',
@@ -377,6 +378,19 @@ const createStats = (type: 'directory' | 'file' | 'symlink', size = 0) => ({
 
 describe('BackupManager direct v2 data compatibility', () => {
   let backupManager: BackupManager
+  const bundledChain = readMigrationFiles({ migrationsFolder: resolveMigrationsPath() }).map(
+    ({ folderMillis, hash }) => ({
+      folderMillis,
+      hash
+    })
+  )
+  const original0042 = {
+    folderMillis: 1795662594367,
+    hash: '9d6f8519588650f63310279138a9733d2ad03c4361c323fc50168f6d199bc9c6'
+  }
+  const originalChain = bundledChain.map((entry) =>
+    entry.folderMillis === original0042.folderMillis ? original0042 : entry
+  )
   const metadata = {
     version: 7,
     appName: 'Cherry Studio',
@@ -419,7 +433,7 @@ describe('BackupManager direct v2 data compatibility', () => {
     mockRandomUUID.mockReturnValue('operation-id')
     mockHashDbFile.mockResolvedValue('same-fingerprint')
     mockReadRestoreJournal.mockReturnValue({ kind: 'none' })
-    mockReadAppliedChain.mockReturnValue([{ folderMillis: 1, hash: 'migration-hash' }])
+    mockReadAppliedChain.mockReturnValue(bundledChain)
     mockReadAppliedForkChain.mockReturnValue([])
     mockZipExtract.mockResolvedValue(undefined)
     mockZipClose.mockResolvedValue(undefined)
@@ -837,13 +851,14 @@ describe('BackupManager direct v2 data compatibility', () => {
     expect(mockAgentIngressHold.dispose).toHaveBeenCalledOnce()
   })
 
-  const arrangeDirectRestore = (restoreMetadata = metadata) => {
+  const arrangeDirectRestore = (restoreMetadata = metadata, chain = bundledChain) => {
     vi.mocked(fs.readJson).mockResolvedValue(restoreMetadata)
     vi.mocked(fs.lstat).mockResolvedValue(createStats('file') as never)
     vi.mocked(fs.pathExists).mockImplementation(async (entryPath) => String(entryPath).startsWith('/mock/userData/'))
     vi.spyOn(backupManager as any, 'stageArchiveDirectory').mockResolvedValue(undefined)
     vi.spyOn(backupManager as any, 'copyClaudeState').mockResolvedValue(undefined)
-    vi.spyOn(backupManager as any, 'fsyncTree').mockImplementation(() => {})
+    mockReadAppliedChain.mockReturnValue(chain)
+    vi.spyOn(backupManager as any, 'fsyncTree').mockResolvedValue(undefined)
   }
 
   it('rejects an unknown fork migration before creating a restore journal', async () => {
@@ -928,25 +943,35 @@ describe('BackupManager direct v2 data compatibility', () => {
     expect(mockArtifactBackfillHold.dispose).toHaveBeenCalledOnce()
   })
 
-  it('opens staged files with write access before fsync on Windows', () => {
+  it('opens staged files with write access before fsync on Windows', async () => {
     const originalPlatform = process.platform
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
-    vi.mocked(fs.lstatSync).mockReturnValue(createStats('file') as never)
-    vi.mocked(fs.openSync).mockReturnValue(42)
+    vi.mocked(fs.lstat).mockResolvedValue(createStats('file') as never)
+    vi.mocked(fs.open).mockResolvedValue(42 as never)
 
     try {
-      ;(backupManager as any).fsyncTree('/mock/userData/restore-staging/work.sqlite')
+      await (backupManager as any).fsyncTree('/mock/userData/restore-staging/work.sqlite')
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
     }
 
-    expect(fs.openSync).toHaveBeenCalledWith('/mock/userData/restore-staging/work.sqlite', 'r+')
-    expect(fs.fsyncSync).toHaveBeenCalledWith(42)
-    expect(fs.closeSync).toHaveBeenCalledWith(42)
+    expect(fs.open).toHaveBeenCalledWith('/mock/userData/restore-staging/work.sqlite', 'r+')
+    expect(fs.fsync).toHaveBeenCalledWith(42)
+    expect(fs.close).toHaveBeenCalledWith(42)
   })
 
-  it('commits one crash-safe restore journal without relaunching inside staging', async () => {
-    arrangeDirectRestore()
+  it('refuses to stage a backup with an unrecognized 0042 hash', async () => {
+    const fork = bundledChain.map((entry) =>
+      entry.folderMillis === original0042.folderMillis ? { ...entry, hash: 'f'.repeat(64) } : entry
+    )
+    arrangeDirectRestore(metadata, fork)
+
+    await expect((backupManager as any).restoreDirect('/extract')).rejects.toThrow(BACKUP_NEWER_VERSION_ERROR_CODE)
+    expect(mockWriteRestoreJournal).not.toHaveBeenCalled()
+  })
+
+  it('commits one crash-safe restore journal with the original 0042 hash without relaunching inside staging', async () => {
+    arrangeDirectRestore(metadata, originalChain)
 
     await (backupManager as any).restoreDirect('/extract')
 
@@ -961,7 +986,7 @@ describe('BackupManager direct v2 data compatibility', () => {
           promote: 'restore-staging/operation-id/work.sqlite',
           aside: 'restore-staging/operation-id/aside/cherrystudio.sqlite',
           fingerprint: 'same-fingerprint',
-          chain: [{ folderMillis: 1, hash: 'migration-hash' }]
+          chain: originalChain
         },
         fileResources: expect.arrayContaining([
           expect.objectContaining({
@@ -1229,7 +1254,7 @@ describe('BackupManager direct v2 data compatibility', () => {
     const getDirectoryContents = vi.fn().mockResolvedValue([
       {
         type: 'file',
-        basename: 'cherry-studio.20260804020000.test-host.mac.zip',
+        basename: 'cherry-studio.20260804020000123.test-host.mac.zip',
         lastmod: '2026-08-04T02:00:00.000Z',
         size: 1
       },
@@ -1237,6 +1262,12 @@ describe('BackupManager direct v2 data compatibility', () => {
         type: 'file',
         basename: 'cherry-studio.20260804015000.other-test-host.mac.zip',
         lastmod: '2026-08-04T01:50:00.000Z',
+        size: 1
+      },
+      {
+        type: 'file',
+        basename: 'cherry-studio.20260804014500.office.test-host.mac.zip',
+        lastmod: '2026-08-04T01:45:00.000Z',
         size: 1
       },
       {

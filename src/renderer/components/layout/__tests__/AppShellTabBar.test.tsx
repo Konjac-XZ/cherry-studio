@@ -311,6 +311,38 @@ describe('AppShellTabBar', () => {
     expect(screen.getByRole('button', { name: 'Emoji' })).toHaveAttribute('title', 'Emoji')
   })
 
+  it('appends the launchpad from a middle tab and reuses it on the next click', async () => {
+    const user = userEvent.setup()
+    MockUseCacheUtils.setPersistCacheValue('ui.tab.normal_tabs', [createTab('home'), createTab('a'), createTab('b')])
+    MockUseCacheUtils.setPersistCacheValue('ui.tab.active_tab_id', 'a')
+    function TabBar() {
+      return <AppShellTabBar {...useTabsContext()} />
+    }
+    const { result } = renderHook(useTabsContext, {
+      wrapper: ({ children }) => (
+        <TabsProvider>
+          {children}
+          <TabBar />
+        </TabsProvider>
+      )
+    })
+
+    const plusButton = screen.getByRole('button', { name: 'Launchpad' })
+    await user.click(plusButton)
+
+    expect(result.current.tabs).toHaveLength(4)
+    expect(result.current.tabs.slice(0, 3).map((tab) => tab.id)).toEqual(['home', 'a', 'b'])
+    expect(result.current.tabs.at(-1)?.url).toBe('/app/launchpad')
+    const launchpadId = result.current.tabs.at(-1)?.id
+    expect(result.current.activeTabId).toBe(launchpadId)
+
+    act(() => result.current.setActiveTab('a'))
+    await user.click(plusButton)
+
+    expect(result.current.tabs).toHaveLength(4)
+    expect(result.current.activeTabId).toBe(launchpadId)
+  })
+
   // Protect the persistent selected-tab indicator across selection and pointer closing.
   describe.each([false, true])('selected indicator (transparent macOS: %s)', (transparent) => {
     const normalTabs = [

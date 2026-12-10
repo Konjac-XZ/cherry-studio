@@ -21,6 +21,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { applyMigrations } from '@data/db/applyMigrations'
+import { hasPendingDatabaseUpgrade } from '@data/db/databaseUpgrade'
 import { isCompatibleForkMigrationChain, readAppliedForkChain } from '@data/db/fork/migrations'
 import { RETIRED_FORK_0030, RETIRED_FORK_0042, UPSTREAM_SKILL_MIRROR_WHEN } from '@data/db/forkRestoreMigrationChain'
 import { readAppliedChain } from '@data/db/restore/appliedChain'
@@ -443,6 +444,31 @@ describe('runRestorePromotion', () => {
     expect(existsSync(stagingDir())).toBe(false)
   })
 
+  it.each([
+    '9d6f8519588650f63310279138a9733d2ad03c4361c323fc50168f6d199bc9c6',
+    'e08d0b24a0baed5af792929261ba48a96c356b444da5f6c794e69ec2434bb905'
+  ])('promotes a backup with earlier 0042 hash %s and preserves its recorded hash', async (hash) => {
+    makeDb(livePath(), 'old')
+    makeDb(workPath(), 'new')
+    const original = { folderMillis: 1795662594367, hash }
+    const sqlite = new Database(workPath())
+    try {
+      const update = sqlite.prepare('UPDATE __drizzle_migrations SET hash = ? WHERE created_at = ? AND hash != ?')
+      expect(update.run(original.hash, original.folderMillis, original.hash).changes).toBe(1)
+      expect(hasPendingDatabaseUpgrade(sqlite, resolveMigrationsPath())).toBe(false)
+      applyMigrations(drizzle({ client: sqlite, casing: 'snake_case' }), resolveMigrationsPath())
+    } finally {
+      sqlite.close()
+    }
+    writeRestoreJournal(await buildJournal())
+
+    await runRestorePromotion()
+
+    expect(journalState()).toBe('completed')
+    expect(readMarker(livePath())).toBe('new')
+    expect(chainOf(livePath())).toContainEqual(original)
+  })
+
   it('expires on a forked chain (same length, one differing hash)', async () => {
     makeDb(livePath(), 'old')
     makeDb(workPath(), 'new')
@@ -507,9 +533,10 @@ describe('runRestorePromotion', () => {
   ] as const)('promotes and upgrades a populated %s backup', async (_release, retired, legacySql) => {
     const migrationsPath = resolveMigrationsPath()
     const beforeMirror = retired === RETIRED_FORK_0030
-    const backupMigrations = beforeMirror
-      ? copyMigrationPrefix(join(userData, 'backup-migrations'), '0030_skill_mirror_export')
-      : migrationsPath
+    const backupMigrations = copyMigrationPrefix(
+      join(userData, 'backup-migrations'),
+      beforeMirror ? '0030_skill_mirror_export' : '0042_agent_history_artifacts_and_mcp'
+    )
     makeDb(livePath(), 'old')
     makeDb(workPath(), 'new', backupMigrations)
 
@@ -587,14 +614,18 @@ describe('runRestorePromotion', () => {
       cpSync(migrationsPath, nextPath, { recursive: true })
       const journalPath = join(nextPath, 'meta/_journal.json')
       const nextSql = join(nextPath, '0042_upstream_translation_history_rebuild.sql')
-      const nextJournal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: unknown[] }
+      const nextJournal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
+        entries: { idx: number; when: number; tag: string; version: string; breakpoints: boolean }[]
+      }
       nextJournal.entries.push({
-        idx: 42,
+        idx: 0,
         version: '6',
         when: RETIRED_FORK_0042.folderMillis - 1,
         tag: '0042_upstream_translation_history_rebuild',
         breakpoints: true
       })
+      nextJournal.entries.sort((left, right) => left.when - right.when)
+      nextJournal.entries.forEach((entry, index) => (entry.idx = index))
       writeFileSync(journalPath, JSON.stringify(nextJournal))
       const upstreamStatements = rebuildHistory
         .trim()
@@ -1068,6 +1099,7 @@ describe('runRestorePromotion', () => {
     // fsyncDir no-ops on win32 (MoveFileEx is accepted as best-effort there),
     // so the durability tail cannot throw and these cases would silently
     // degrade into a plain end-to-end run — skip them rather than fake-pass.
+    // oxlint-disable-next-line native-platform/explicit-tags -- This fixture exercises POSIX directory fsync.
     it.skipIf(process.platform === 'win32')(
       'completes when the target-dir fsync fails after the commit rename',
       async () => {
@@ -1104,6 +1136,7 @@ describe('runRestorePromotion', () => {
       }
     )
 
+    // oxlint-disable-next-line native-platform/explicit-tags -- This fixture exercises POSIX directory fsync.
     it.skipIf(process.platform === 'win32')(
       'completes when the source-dir fsync fails after the commit rename',
       async () => {

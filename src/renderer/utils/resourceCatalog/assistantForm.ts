@@ -9,8 +9,6 @@ import { DEFAULT_CONTEXT_SETTINGS } from '@shared/data/types/contextSettings'
 // Form state
 // ---------------------------------------------------------------------------
 
-type CustomParameter = AssistantSettings['customParameters'][number]
-
 // Fallbacks applied only when the backend row doesn't have a value — mirrors
 // original AssistantModelSettings defaults. `enable*` is false by default
 // (matches DEFAULT_ASSISTANT_SETTINGS): the sampling parameter is NOT sent to
@@ -49,7 +47,6 @@ export interface AssistantFormState {
   zhMarkdownTextSpacing: boolean
   maxToolCalls: number
   enableMaxToolCalls: boolean
-  customParameters: CustomParameter[]
   enableBrowser: boolean
   mcpMode: AssistantSettings['mcpMode']
   /** `settings.replyLanguage` in the Agent form's shape, so both share the reply language select. */
@@ -107,7 +104,6 @@ export function initialAssistantFormState(assistant: Assistant): AssistantFormSt
     zhMarkdownTextSpacing: settings.zhMarkdownTextSpacing ?? false,
     maxToolCalls: settings.maxToolCalls ?? DEFAULT_ASSISTANT_SETTINGS.maxToolCalls,
     enableMaxToolCalls: settings.enableMaxToolCalls ?? true,
-    customParameters: settings.customParameters ?? [],
     enableBrowser: settings.enableBrowser ?? true,
     mcpMode: mcpMode.success ? mcpMode.data : DEFAULT_ASSISTANT_SETTINGS.mcpMode,
     languageMode: settings.replyLanguage?.mode ?? 'off',
@@ -162,7 +158,6 @@ export function diffAssistantUpdate(
   baseline: AssistantFormState,
   assistant: Assistant
 ): AssistantDiffResult | null {
-  const customParametersChanged = JSON.stringify(baseline.customParameters) !== JSON.stringify(form.customParameters)
   const maxTokensChanged = baseline.maxTokens !== form.maxTokens
   const enableMaxTokensChanged = baseline.enableMaxTokens !== form.enableMaxTokens
   const contextSettingsChanged =
@@ -204,7 +199,6 @@ export function diffAssistantUpdate(
     ...(baseline.enableBrowser !== form.enableBrowser ? { enableBrowser: form.enableBrowser } : {}),
     ...(baseline.mcpMode !== form.mcpMode ? { mcpMode: form.mcpMode } : {}),
     ...(replyLanguage ? { replyLanguage } : {}),
-    ...(customParametersChanged ? { customParameters: form.customParameters } : {}),
     ...(contextSettingsChanged
       ? {
           // null clears the override; the `enabled` kill-switch stays global.

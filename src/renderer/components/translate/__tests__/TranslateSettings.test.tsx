@@ -5,6 +5,7 @@ import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ReorderableListModule from '@cherrystudio/ui/components/composites/reorderable-list'
+import type * as PopoverModule from '@cherrystudio/ui/components/primitives/popover'
 import type * as PromptTabs from '@cherrystudio/ui/components/primitives/tabs'
 import type * as TextareaModule from '@cherrystudio/ui/components/primitives/textarea'
 import { cacheService } from '@data/CacheService'
@@ -303,9 +304,7 @@ vi.mock('@cherrystudio/ui', async () => ({
       {children}
     </section>
   ),
-  Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ...(await vi.importActual<typeof PopoverModule>('@cherrystudio/ui/components/primitives/popover')),
   SegmentedControl: <TValue extends string>({
     options,
     onValueChange
@@ -1002,6 +1001,58 @@ describe('TranslateSettingsPanelContent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'common.edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }))
 
+    expect(translateLanguageMutationsMock.update).not.toHaveBeenCalled()
+  })
+
+  it('uses Enter and Escape inside the emoji picker without submitting or cancelling the add form', async () => {
+    const user = userEvent.setup()
+    render(<TranslateSettingsPanelContent />)
+    openAddLanguageForm()
+    const name = screen.getByPlaceholderText('settings.translate.custom.value.placeholder')
+    const code = screen.getByPlaceholderText('settings.translate.custom.langCode.placeholder')
+    await user.type(name, 'Klingon')
+    await user.type(code, 'xk-la')
+
+    const trigger = screen.getByRole('button', { name: '🌐' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    const option = await screen.findByRole('button', { name: '🇨🇳' })
+    option.focus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(name).toHaveValue('Klingon')
+    expect(trigger).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    const reopenedOption = await screen.findByRole('button', { name: '🇨🇳' })
+    reopenedOption.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(translateLanguageMutationsMock.add).not.toHaveBeenCalled()
+
+    code.focus()
+    await user.keyboard('{Enter}')
+    expect(translateLanguageMutationsMock.add).toHaveBeenCalledWith({
+      value: 'Klingon',
+      langCode: 'xk-la',
+      emoji: '🇨🇳'
+    })
+  })
+
+  it('discards edits when Cancel is activated with Enter', async () => {
+    const user = userEvent.setup()
+    mockLanguages = [createCustomLanguage('xk-la', 'Klingon', '🖖')]
+    render(<TranslateSettingsPanelContent />)
+
+    await user.click(screen.getByRole('button', { name: 'common.edit' }))
+    const name = screen.getByRole('textbox', { name: 'settings.translate.custom.value.label' })
+    await user.clear(name)
+    await user.type(name, 'Klingon Prime')
+    screen.getByRole('button', { name: 'common.cancel' }).focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.getByText('Klingon')).toBeInTheDocument()
+    expect(name).not.toBeInTheDocument()
     expect(translateLanguageMutationsMock.update).not.toHaveBeenCalled()
   })
 

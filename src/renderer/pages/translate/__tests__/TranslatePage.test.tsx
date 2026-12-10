@@ -262,7 +262,7 @@ vi.mock('@renderer/utils/translate', async (importOriginal) => ({
   translateText: translateCoreMock.translateText
 }))
 
-vi.mock('../components/IconButton', () => ({
+vi.mock('@renderer/components/translate/IconButton', () => ({
   default: (props: React.ComponentProps<'button'> & { active?: boolean; size?: string }) => {
     const { active, children, size, ...buttonProps } = props
     void active
@@ -431,7 +431,7 @@ vi.mock('../components/TranslateOutputPane', () => ({
   )
 }))
 
-vi.mock('../TranslateSettings', () => ({
+vi.mock('@renderer/components/translate/TranslateSettings', () => ({
   default: ({ visible }: { visible: boolean }) => (visible ? <div data-testid="translate-settings-open" /> : null)
 }))
 
@@ -615,21 +615,20 @@ describe('TranslatePage', () => {
     cleanup()
   })
 
-  it('exports the trimmed current translation result to notes using the first translated line as title', async () => {
-    MockUseCacheUtils.setCacheValue('translate.output', '\nFirst translated line\nSecond translated line\n')
+  it.each([
+    { scenario: 'a short first line', firstLine: 'First translated line', title: 'First translated line' },
+    { scenario: 'an emoji crossing the limit', firstLine: `${'a'.repeat(79)}🙂tail`, title: 'a'.repeat(79) },
+    { scenario: 'an emoji fitting the limit', firstLine: `${'a'.repeat(78)}🙂tail`, title: `${'a'.repeat(78)}🙂` }
+  ])('exports the trimmed translation with a valid note title for $scenario', async ({ firstLine, title }) => {
+    const content = `${firstLine}\nSecond translated line`
+    MockUseCacheUtils.setCacheValue('translate.output', `\n${content}\n`)
     MockUsePreferenceUtils.setPreferenceValue('feature.notes.path', '/notes')
 
     render(<TranslatePage />)
 
     fireEvent.click(screen.getByRole('button', { name: 'notes.save' }))
 
-    await waitFor(() =>
-      expect(exportContentToNotesMock).toHaveBeenCalledWith(
-        'First translated line',
-        'First translated line\nSecond translated line',
-        '/notes'
-      )
-    )
+    await waitFor(() => expect(exportContentToNotesMock).toHaveBeenCalledWith(title, content, '/notes'))
   })
 
   it('logs failures when exporting the current translation result to notes', async () => {
@@ -888,8 +887,7 @@ describe('TranslatePage', () => {
         'PDF extracted text',
         'zh-cn',
         expect.any(Function),
-        expect.any(AbortSignal),
-        undefined
+        expect.any(AbortSignal)
       )
     )
     expect(pdfHandleMock.start).not.toHaveBeenCalled()
@@ -1276,8 +1274,7 @@ describe('TranslatePage', () => {
         'hello',
         'zh-cn',
         expect.any(Function),
-        expect.any(AbortSignal),
-        undefined
+        expect.any(AbortSignal)
       )
     )
     expect(toast.warning).not.toHaveBeenCalledWith('translate.language.same')
@@ -1398,8 +1395,7 @@ describe('TranslatePage', () => {
         'hello',
         'en-us',
         expect.any(Function),
-        expect.any(AbortSignal),
-        undefined
+        expect.any(AbortSignal)
       )
     )
     expect(toast.warning).not.toHaveBeenCalledWith('translate.language.not_pair')
@@ -1432,8 +1428,7 @@ describe('TranslatePage', () => {
         '你好',
         'en-us',
         expect.any(Function),
-        expect.any(AbortSignal),
-        undefined
+        expect.any(AbortSignal)
       )
     )
     expect(translateCoreMock.detectLanguage).toHaveBeenCalledWith('你好')

@@ -5,8 +5,7 @@ import type { RemoteProviderId, WebSearchCapability as SharedWebSearchCapability
 import type { AgentSessionWorkspaceSource } from '@shared/data/api/schemas/agentWorkspaces'
 import type { BootConfigPreferenceKeys } from '@shared/data/bootConfig/bootConfigTypes'
 import type { AgentLanguage } from '@shared/data/types/agentLanguage'
-import type { AssistantSettings } from '@shared/data/types/assistant'
-import type { UniqueModelId } from '@shared/data/types/model'
+import type { CustomParameter, UniqueModelId } from '@shared/data/types/model'
 import { CodeCli } from '@shared/types/codeCli'
 import type { ShortcutBinding } from '@shared/utils/shortcut'
 
@@ -148,6 +147,7 @@ export type TopicTabPosition = 'left' | 'right'
 export type AgentSessionDisplayMode = 'time' | 'agent' | 'workdir'
 
 export type BrowserStartPageMode = 'blank' | 'last' | 'custom'
+export type RemoteRelayMode = 'auto' | 'official' | 'custom'
 
 export const SIDEBAR_FAVORITES = [
   'assistants',
@@ -162,6 +162,7 @@ export const SIDEBAR_FAVORITES = [
   'code_tools',
   'notes',
   'api_gateway',
+  'usage',
   'openclaw'
 ] as const
 
@@ -232,7 +233,7 @@ export type MultiModelGridPopoverTrigger = 'hover' | 'click'
 export type AutoDetectionMethod = 'franc' | 'heuristic' | 'llm' | 'auto'
 export type TranslateLayoutOverride = 'auto' | 'horizontal' | 'vertical'
 export type TranslateJsonCopySeparator = 'chinese-colon' | 'chinese-colon-newline' | 'colon-newline' | 'colon-space'
-export type TranslateCustomParameters = AssistantSettings['customParameters']
+export type TranslateCustomParameters = CustomParameter[]
 export type TranslateRegexReplacementRule = {
   id: string
   pattern: string
@@ -525,3 +526,5 @@ export type AdvertisedRemoteEndpoint = DirectEndpoint & {
   /** Original validated input for display; transport endpoints omit this field. */
   inputUrl?: string
 }
+
+export type ContextUsageDisplayFormat = 'compact' | 'exact'

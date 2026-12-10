@@ -1,10 +1,9 @@
-const macRunner = ['self-hosted', 'mac-studio']
 const targets = [
-  { platform: 'windows', runner: 'windows-latest', arch: 'all' },
-  { platform: 'mac', runner: macRunner, arch: 'x64' },
-  { platform: 'mac', runner: macRunner, arch: 'arm64' },
-  { platform: 'linux', runner: 'ubuntu-latest', arch: 'x64' },
-  { platform: 'linux', runner: 'ubuntu-latest', arch: 'arm64' }
+  { platform: 'windows', os: 'windows-latest', arch: 'all' },
+  { platform: 'mac', os: 'macos-latest', arch: 'x64' },
+  { platform: 'mac', os: 'macos-latest', arch: 'arm64' },
+  { platform: 'linux', os: 'ubuntu-latest', arch: 'x64' },
+  { platform: 'linux', os: 'ubuntu-latest', arch: 'arm64' }
 ]
 
 function getReleaseTargets(platform) {
@@ -13,8 +12,21 @@ function getReleaseTargets(platform) {
   return targets.filter((target) => platform === 'all' || target.platform === platform)
 }
 
-if (require.main === module) {
-  process.stdout.write(JSON.stringify(getReleaseTargets(process.argv[2])))
+function getPreviewTargets(platform) {
+  return getReleaseTargets(platform).flatMap((target) =>
+    target.platform === 'windows' && target.arch === 'all'
+      ? [
+          { ...target, arch: 'x64' },
+          { ...target, arch: 'arm64' }
+        ]
+      : [target]
+  )
 }
 
-module.exports = { getReleaseTargets }
+if (require.main === module) {
+  const [platform, mode] = process.argv.slice(2)
+  const selected = mode === '--preview' ? getPreviewTargets(platform) : getReleaseTargets(platform)
+  process.stdout.write(JSON.stringify(selected))
+}
+
+module.exports = { getReleaseTargets, getPreviewTargets }

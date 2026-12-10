@@ -15,3 +15,6 @@ find-simplifications
 cherry-regression-test
 cherry-remote-build
 product-guide
+gh-attach
+verification
+cherry-settings-ui

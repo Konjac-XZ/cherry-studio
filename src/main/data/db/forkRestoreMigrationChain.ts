@@ -1,4 +1,4 @@
-import type { AppliedMigration } from './restore/appliedChain'
+import { type AppliedMigration, isMigrationChainPrefix } from './restore/appliedChain'
 
 const FORK_TRANSLATION_MIGRATION_HASH = '9a3c610530fd20c74883ae2703ec1970e49f223c00fb7daad2e6fff4ef4a0656'
 export const RETIRED_FORK_0027: AppliedMigration = {
@@ -43,7 +43,7 @@ export function isCompatibleRestoreChain(
   chain: readonly AppliedMigration[],
   bundled: readonly AppliedMigration[]
 ): boolean {
-  if (isPrefix(chain, bundled)) return true
+  if (isMigrationChainPrefix(chain, bundled)) return true
   if (matchesRetiredFork(chain, bundled)) return true
   if (!SKIPPED_UPSTREAM_RECEIPTS.every((skipped) => bundled.some((item) => matches(item, skipped)))) return false
 
@@ -51,7 +51,7 @@ export function isCompatibleRestoreChain(
     ...bundled.filter((item) => !SKIPPED_UPSTREAM_RECEIPTS.some((skipped) => matches(item, skipped))),
     ...RETIRED_RECEIPTS
   ].sort((a, b) => a.folderMillis - b.folderMillis)
-  return isPrefix(chain, historical) || matchesRetiredFork(chain, historical)
+  return isMigrationChainPrefix(chain, historical) || matchesRetiredFork(chain, historical)
 }
 
 function matchesRetiredFork(chain: readonly AppliedMigration[], expected: readonly AppliedMigration[]): boolean {
@@ -65,13 +65,9 @@ function matchesRetiredFork(chain: readonly AppliedMigration[], expected: readon
     if (!matches(retired, receipt)) continue
     const index = expected.findIndex((item) => item.folderMillis === upstreamWhen)
     const beforeReceipt = index + Number(includeUpstream)
-    return index >= 0 && chain.length === beforeReceipt + 1 && isPrefix(chain.slice(0, -1), expected)
+    return index >= 0 && chain.length === beforeReceipt + 1 && isMigrationChainPrefix(chain.slice(0, -1), expected)
   }
   return false
-}
-
-function isPrefix(chain: readonly AppliedMigration[], expected: readonly AppliedMigration[]): boolean {
-  return chain.length <= expected.length && chain.every((item, index) => matches(item, expected[index]))
 }
 
 function matches(a: AppliedMigration, b: AppliedMigration): boolean {

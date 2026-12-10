@@ -50,6 +50,7 @@ import type { MessageListActions, MessageListItem, MessageListSelectionState } f
 import type { MessageMenuConfig } from '../types'
 import { getMessageListItemModelName } from '../utils/messageListItem'
 import {
+  renderDefaultToolbarAction,
   renderDeleteToolbarAction,
   renderModelPickerToolbarAction,
   renderMoreMenuToolbarAction,
@@ -93,10 +94,12 @@ export interface MessageMenuBarToolbarRenderContext {
   action: MessageMenuBarResolvedAction
   actionContext: MessageMenuBarActionContext
   executeAction: (action: MessageMenuBarResolvedAction) => void | Promise<void>
-  menuActions: MessageMenuBarResolvedAction[]
+  hasMenuActions: boolean
+  getMenuActions: () => MessageMenuBarResolvedAction[]
   onMenuOpenChange?: (open: boolean) => void
   softHoverBg: boolean
-  translationItems: MessageMenuBarTranslationItem[]
+  hasTranslationItems: boolean
+  getTranslationItems: () => MessageMenuBarTranslationItem[]
 }
 
 export type MessageMenuBarToolbarRenderer = (context: MessageMenuBarToolbarRenderContext) => ReactNode
@@ -478,7 +481,9 @@ registerToolbarAction({
   availability: (context) => {
     const canTranslate =
       !!context.actions.translateMessage &&
-      (context.translateLanguages.length > 0 || !!context.actions.requestTranslationLanguages)
+      (context.translateLanguages.length > 0 ||
+        !!context.actions.requestTranslationLanguages ||
+        !!context.nativeTranslationLanguage)
     const canCopyTranslation = context.hasTranslationBlocks && !!context.actions.copyText
     const canRemoveTranslation = context.hasTranslationBlocks && !!context.actions.removeMessageTranslation
     const canAbortTranslation = context.isTranslating && !!context.actions.abortMessageTranslation
@@ -535,7 +540,7 @@ registerToolbarAction({
     const visible = !!actions.deleteMessage
     const deleteAvailability = actions.getMessageDeleteAvailability?.(message.id) ?? { enabled: true }
     const reason = getMessageDeleteUnavailableText(
-      deleteAvailability.enabled ? undefined : deleteAvailability.reason,
+      deleteAvailability.enabled ? (isProcessing ? 'generating' : undefined) : deleteAvailability.reason,
       t
     )
     return {
@@ -588,10 +593,18 @@ registerAction({
   icon: <Languages size={15} />,
   group: 'write',
   order: 16,
-  surface: 'menu',
-  availability: ({ actions, hasTranslationBlocks, isAssistantMessage, isProcessing, nativeTranslationLanguage }) =>
+  surface: ['menu', 'toolbar'],
+  availability: ({
+    actions,
+    hasTranslationBlocks,
+    isAssistantMessage,
+    isProcessing,
+    isTranslating,
+    nativeTranslationLanguage
+  }) =>
     isAssistantMessage &&
     !isProcessing &&
+    !isTranslating &&
     !hasTranslationBlocks &&
     !!nativeTranslationLanguage &&
     !!actions.translateMessage
@@ -815,13 +828,68 @@ export function resolveMessageMenuBarTranslationItems(
   ]
 }
 
+function matchesMenuSurface(descriptor: ActionDescriptor<MessageMenuBarActionContext>): boolean {
+  if (!descriptor.surface) return true
+  return Array.isArray(descriptor.surface) ? descriptor.surface.includes('menu') : descriptor.surface === 'menu'
+}
+
+function isDescriptorAvailabilityVisible(
+  availability: ActionDescriptor<MessageMenuBarActionContext>['availability'],
+  context: MessageMenuBarActionContext
+): boolean {
+  if (!availability) return true
+  const resolved = typeof availability === 'function' ? availability(context) : availability
+  if (resolved === false) return false
+  if (resolved === true || resolved === undefined) return true
+  return resolved.visible ?? true
+}
+
+function isMenuDescriptorVisible(
+  descriptor: ActionDescriptor<MessageMenuBarActionContext>,
+  context: MessageMenuBarActionContext
+): boolean {
+  if (!matchesMenuSurface(descriptor) || !isDescriptorAvailabilityVisible(descriptor.availability, context)) {
+    return false
+  }
+  if (descriptor.commandId) return true
+  const children =
+    typeof descriptor.children === 'function' ? descriptor.children(context) : (descriptor.children ?? [])
+  return children.some((child) => isMenuDescriptorVisible(child, context))
+}
+
+export function hasMessageMenuBarMenuActions(context: MessageMenuBarActionContext): boolean {
+  return messageMenuBarActionRegistry.listActions().some((descriptor) => isMenuDescriptorVisible(descriptor, context))
+}
+
+export function hasMessageMenuBarTranslationItems(context: MessageMenuBarActionContext): boolean {
+  if (
+    context.actions.translateMessage &&
+    (context.translateLanguages.length > 0 || Boolean(context.actions.requestTranslationLanguages))
+  ) {
+    return true
+  }
+  const hasTranslation = context.hasTranslationBlocks || hasTranslationParts(readLiveParts(context.messageParts))
+  return hasTranslation && Boolean(context.actions.copyText || context.actions.removeMessageTranslation)
+}
+
 export function resolveMessageMenuBarToolbarActions(
   context: MessageMenuBarActionContext
 ): MessageMenuBarResolvedToolbarAction[] {
-  return messageMenuBarActionRegistry.resolve(context, 'toolbar').map((action) => {
-    const renderToolbar = toolbarRenderers.get(action.id)
-    return renderToolbar ? { ...action, renderToolbar } : action
-  })
+  const actions = messageMenuBarActionRegistry.resolve(context, 'toolbar')
+  const nativeTranslateAction = actions.find((action) => action.id === 'translate-native')
+  return actions
+    .filter((action) => action.id !== 'translate-native')
+    .map((action) => {
+      if (action.id === 'translate' && nativeTranslateAction) {
+        return {
+          ...action,
+          renderToolbar: (renderContext: MessageMenuBarToolbarRenderContext) =>
+            renderDefaultToolbarAction({ ...renderContext, action: nativeTranslateAction })
+        }
+      }
+      const renderToolbar = toolbarRenderers.get(action.id)
+      return renderToolbar ? { ...action, renderToolbar } : action
+    })
 }
 
 export function resolveMessageMenuBarMenuActions(context: MessageMenuBarActionContext): MessageMenuBarResolvedAction[] {

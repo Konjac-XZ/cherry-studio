@@ -370,18 +370,23 @@ describe('TranslateHistory', () => {
       )
     })
 
-    it('reports a missing translated file in the detail panel', async () => {
-      fileMocks.loadTranslationFiles.mockResolvedValue({
-        source: TRANSLATION_FILES.source,
-        target: null
-      })
+    it.each([null, { ...TRANSLATION_FILES.target, path: null }])(
+      'disables actions for a missing or unresolved translated file (%j)',
+      async (target) => {
+        fileMocks.loadTranslationFiles.mockResolvedValue({
+          source: TRANSLATION_FILES.source,
+          target
+        })
 
-      await openPdfDetail()
+        await openPdfDetail()
 
-      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('translate.history.file.unavailable'))
-      expect(screen.getByRole('button', { name: 'translate.history.file.open' })).toBeDisabled()
-      expect(screen.queryByRole('button', { name: 'translate.history.file.preview' })).not.toBeInTheDocument()
-    })
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('translate.history.file.unavailable'))
+        expect(screen.getByRole('button', { name: 'translate.history.file.open' })).toBeDisabled()
+        expect(screen.queryByRole('button', { name: 'translate.history.file.preview' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'translate.history.file.export' })).not.toBeInTheDocument()
+        expect(screen.getAllByRole('button', { name: 'translate.history.file.reveal' })).toHaveLength(1)
+      }
+    )
 
     it('does not offer preview when the source ref is missing', async () => {
       fileMocks.loadTranslationFiles.mockResolvedValue({
