@@ -190,8 +190,9 @@ describe('resolveTranslatePayload', () => {
     MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.model_id', 'dashscope::qwen-mt-turbo')
     MockMainPreferenceServiceUtils.setPreferenceValue(
       'feature.translate.prompt.native_to_other',
-      'Translate to {{target_language}}: {{text}}'
+      'Translate to {{target_language}}: {{text}} {{temporary_prompt}}'
     )
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.prompt.temporary', 'Use a formal tone.')
     getByKeyMock.mockReturnValue({
       id: 'dashscope::qwen-mt-turbo',
       providerId: 'dashscope',
@@ -204,6 +205,8 @@ describe('resolveTranslatePayload', () => {
 
     expect(payload.uniqueModelId).toBe('dashscope::qwen-mt-turbo')
     expect(payload.content).toBe('原文')
+    getByLangCodeMock.mockReturnValue(TARGET)
+    expect(translateService.plan({ targetLangCode: 'en-us' }).usesTemporaryPrompt).toBe(false)
   })
 
   it('uses the other-to-native override for equivalent Chinese variants', () => {
@@ -300,6 +303,36 @@ describe('resolveTranslatePayload', () => {
     })
 
     expect(() => resolveTranslatePayload('source', TARGET)).toThrow('translate.error.not_configured')
+  })
+})
+
+describe('translateService.plan', () => {
+  it('reports temporary prompt use for the selected direction and operation', () => {
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.native_language', 'zh-cn')
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.model_id', 'openai::gpt-4o')
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.prompt.native_to_other', 'Translate {{text}}')
+    MockMainPreferenceServiceUtils.setPreferenceValue(
+      'feature.translate.prompt.other_to_native',
+      'Translate {{text}} {{temporary_prompt}}'
+    )
+    MockMainPreferenceServiceUtils.setPreferenceValue(
+      'feature.translate.prompt.polish',
+      'Polish {{text}} {{temporary_prompt}}'
+    )
+    getByKeyMock.mockReturnValue({
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      apiModelId: 'gpt-4o',
+      name: 'GPT-4o',
+      capabilities: []
+    })
+    getByLangCodeMock.mockImplementation((langCode: string) => ({ ...TARGET, langCode }))
+
+    expect(translateService.plan({ targetLangCode: 'zh-tw' }).usesTemporaryPrompt).toBe(false)
+    MockMainPreferenceServiceUtils.setPreferenceValue('feature.translate.prompt.temporary', 'Use a formal tone.')
+    expect(translateService.plan({ targetLangCode: 'en-us' }).usesTemporaryPrompt).toBe(false)
+    expect(translateService.plan({ targetLangCode: 'zh-tw' }).usesTemporaryPrompt).toBe(true)
+    expect(translateService.plan({ targetLangCode: 'en-us', operation: 'polish' }).usesTemporaryPrompt).toBe(true)
   })
 })
 

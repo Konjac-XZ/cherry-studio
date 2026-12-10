@@ -58,7 +58,9 @@ the persistent IPC registration.
 ## IPC contract
 
 `translate.plan` accepts a concrete target language and an optional `operation`
-(`translate` or `polish`) and returns the model identity frozen for that run.
+(`translate` or `polish`). It returns the frozen model identity and
+`usesTemporaryPrompt`, which indicates that the resolved request applies a
+nonempty temporary prompt.
 
 `translate.open` requires three transport fields and accepts the local ownership
 superset:

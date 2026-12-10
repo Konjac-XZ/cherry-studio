@@ -26,7 +26,7 @@ export const translateRequestSchemas = {
       targetLangCode: TranslateLangCodeSchema,
       operation: TranslateOperationSchema.optional()
     }),
-    output: z.object({ modelId: UniqueModelIdSchema })
+    output: z.object({ modelId: UniqueModelIdSchema, usesTemporaryPrompt: z.boolean() })
   }),
   'translate.open': defineRoute({
     input: z

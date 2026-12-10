@@ -624,7 +624,7 @@ describe('TranslatePage', () => {
     translateCoreMock.findBySourceText.mockReset()
     translateCoreMock.findBySourceText.mockResolvedValue([])
     translateCoreMock.resolveTranslatePlan.mockReset()
-    translateCoreMock.resolveTranslatePlan.mockResolvedValue('openai::gpt-4.1')
+    translateCoreMock.resolveTranslatePlan.mockResolvedValue({ modelId: 'openai::gpt-4.1', usesTemporaryPrompt: false })
     translateCoreMock.translateText.mockReset()
     translateCoreMock.translateText.mockResolvedValue('translated text')
     smoothStreamUpdateMock.mockReset()
@@ -1785,12 +1785,15 @@ describe('TranslatePage', () => {
     await waitFor(() => expect(MockUseCacheUtils.getCacheValue('translate.output')).toBe('AI output'))
   })
 
-  it('shows and auto-copies a cached translation immediately without replaying the smooth stream', async () => {
+  it('shows and auto-copies a cached translation when only the inactive template uses the temporary prompt', async () => {
     MockUsePreferenceUtils.setMultiplePreferenceValues({
       'feature.translate.model_id': 'openai::gpt-4.1',
       'feature.translate.page.source_language': 'en-us',
       'feature.translate.page.target_language': 'zh-cn',
-      'feature.translate.page.auto_copy': true
+      'feature.translate.page.auto_copy': true,
+      'feature.translate.prompt.native_to_other': 'Translate {{text}} {{temporary_prompt}}',
+      'feature.translate.prompt.other_to_native': 'Translate {{text}}',
+      'feature.translate.prompt.temporary': 'Use a formal tone.'
     })
     translateCoreMock.findCached.mockResolvedValueOnce({
       id: '01900000-0000-7000-8000-000000000000',

@@ -19,8 +19,10 @@ export type TranslationPreparationCommand = {
   sourceLanguage: TranslateLangCode | 'auto'
   sourceText: string
   targetLanguage: TranslateLangCode
-  usesTemporaryPrompt?: boolean
+  temporaryPromptInPolish?: boolean
 }
+
+type TranslationPlan = { modelId: UniqueModelId; usesTemporaryPrompt: boolean }
 
 export type TranslationPreparationPorts = {
   detectLanguage: (text: string, signal?: AbortSignal) => Promise<TranslateLangCode>
@@ -33,7 +35,7 @@ export type TranslationPreparationPorts = {
   ) => { success: true; language: TranslateLangCode } | { success: false; errorType?: 'same_language' | 'not_in_pair' }
   findBySourceText: (sourceText: string) => Promise<TranslateHistory[]>
   findCached: (cacheKey: string) => Promise<TranslateHistory | undefined>
-  plan: (targetLanguage: TranslateLangCode, operation: TranslateOperation) => Promise<UniqueModelId>
+  plan: (targetLanguage: TranslateLangCode, operation: TranslateOperation) => Promise<TranslationPlan>
 }
 
 export type PreparedTranslation = {
@@ -93,50 +95,12 @@ const throwIfAborted = (signal?: AbortSignal) => {
   throw new DOMException('Translation aborted', 'AbortError')
 }
 
-const buildPreparedTranslation = async (
-  command: TranslationPreparationCommand,
-  ports: TranslationPreparationPorts,
-  sourceLanguage: TranslateLangCode,
-  targetLanguage: TranslateLangCode,
-  signal?: AbortSignal
-): Promise<PreparedTranslation> => {
-  const translateModelId = await ports.plan(targetLanguage, 'translate')
-  throwIfAborted(signal)
-  const polishModelId =
-    command.mode === 'polish_then_translate' ? await ports.plan(targetLanguage, 'polish') : undefined
-  throwIfAborted(signal)
-
-  const cacheKey = polishModelId
-    ? createPolishTranslateHistoryCacheKey({
-        sourceText: command.sourceText,
-        sourceLanguage,
-        targetLanguage,
-        modelId: translateModelId,
-        polishModelId
-      })
-    : createTranslateHistoryCacheKey({
-        sourceText: command.sourceText,
-        sourceLanguage,
-        targetLanguage,
-        modelId: translateModelId
-      })
-
-  return {
-    cacheKey: command.usesTemporaryPrompt ? `temporary:${uuid()}:${cacheKey}` : cacheKey,
-    mode: command.mode,
-    polishModelId,
-    sourceLanguage,
-    sourceText: command.sourceText,
-    targetLanguage,
-    translateModelId
-  }
-}
-
 const isCompatibleHistory = (history: TranslateHistory, value: PreparedTranslation): boolean => {
+  if (history.kind !== 'text' || history.modelId !== value.translateModelId) return false
   if (history.cacheKey === value.cacheKey) return true
-  if (value.mode !== 'translate' || history.kind !== 'text' || history.modelId !== value.translateModelId) return false
+  if (value.mode === 'translate' && history.cacheKey === `polish-${value.cacheKey}`) return true
 
-  // A plain request can reuse any polish model, but must retain the translation identity.
+  // Older polished entries include the polish model between the translation model and languages.
   const prefix = `polish-translate:${value.translateModelId}:`
   const suffix = `:${value.sourceLanguage}:${value.targetLanguage}:${normalizeTranslateHistoryText(value.sourceText)}`
   return Boolean(
@@ -146,76 +110,99 @@ const isCompatibleHistory = (history: TranslateHistory, value: PreparedTranslati
   )
 }
 
-const findCompatibleHistoryBeforeDetection = async (
-  command: TranslationPreparationCommand,
-  ports: TranslationPreparationPorts,
-  signal?: AbortSignal
-): Promise<{ history: TranslateHistory; value: PreparedTranslation } | undefined> => {
-  if (
-    command.sourceLanguage !== 'auto' ||
-    command.mode !== 'translate' ||
-    command.forceRefresh ||
-    command.usesTemporaryPrompt
-  )
-    return undefined
-
-  const histories = await ports.findBySourceText(command.sourceText)
-  throwIfAborted(signal)
-  for (const history of histories) {
-    throwIfAborted(signal)
-    if (!history.sourceLanguage || !history.targetLanguage || !history.cacheKey) continue
-
-    const target = ports.determineTargetLanguage(
-      history.sourceLanguage,
-      command.targetLanguage,
-      command.isBidirectional,
-      command.bidirectionalPair,
-      command.nativeLanguage
-    )
-    if (!target.success || target.language !== history.targetLanguage) continue
-
-    const value = await buildPreparedTranslation(command, ports, history.sourceLanguage, history.targetLanguage, signal)
-    if (isCompatibleHistory(history, value)) return { history, value }
-  }
-  return undefined
-}
-
 export const prepareTranslation = async (
   command: TranslationPreparationCommand,
   ports: TranslationPreparationPorts,
   signal?: AbortSignal
 ): Promise<TranslationPreparationResult> => {
-  const compatible = await findCompatibleHistoryBeforeDetection(command, ports, signal)
-  if (compatible) return { status: 'cache_hit', ...compatible }
+  const automatic = command.sourceLanguage === 'auto'
+  const needsPolish = command.mode === 'polish_then_translate'
+  const temporaryPolish = needsPolish && Boolean(command.temporaryPromptInPolish)
+  const canReadHistory = !command.forceRefresh && !temporaryPolish
+  const plans = new Map<TranslateLangCode, Promise<TranslationPlan>>()
+  const determineTarget = (sourceLanguage: TranslateLangCode) =>
+    ports.determineTargetLanguage(
+      sourceLanguage,
+      command.targetLanguage,
+      command.isBidirectional && sourceLanguage !== 'unknown',
+      command.bidirectionalPair,
+      automatic ? command.nativeLanguage : null
+    )
+  const prepareForLanguages = async (sourceLanguage: TranslateLangCode, targetLanguage: TranslateLangCode) => {
+    let plan = plans.get(targetLanguage)
+    if (!plan) {
+      plan = ports.plan(targetLanguage, 'translate')
+      plans.set(targetLanguage, plan)
+    }
+    const { modelId, usesTemporaryPrompt } = await plan
+    throwIfAborted(signal)
+    const languages = { sourceLanguage, targetLanguage }
+    const identity = { ...languages, modelId, sourceText: command.sourceText }
+    const cacheKey = needsPolish
+      ? createPolishTranslateHistoryCacheKey(identity)
+      : createTranslateHistoryCacheKey(identity)
+    const value: PreparedTranslation = {
+      ...languages,
+      cacheKey,
+      mode: command.mode,
+      sourceText: command.sourceText,
+      translateModelId: modelId
+    }
+    return { value, usesTemporaryPrompt: usesTemporaryPrompt || temporaryPolish }
+  }
+
+  if (automatic && canReadHistory) {
+    const histories = await ports.findBySourceText(command.sourceText)
+    throwIfAborted(signal)
+    for (const history of histories) {
+      if (!history.targetLanguage || !history.cacheKey || history.cacheKey.startsWith('temporary:')) continue
+      const sourceLanguage = history.sourceLanguage ?? 'unknown'
+      const target = determineTarget(sourceLanguage)
+      if (!target.success || target.language !== history.targetLanguage) continue
+
+      const { value, usesTemporaryPrompt } = await prepareForLanguages(sourceLanguage, target.language)
+      if (!usesTemporaryPrompt && isCompatibleHistory(history, value)) return { status: 'cache_hit', history, value }
+    }
+  }
 
   const sourceLanguage =
     command.sourceLanguage === 'auto' ? await ports.detectLanguage(command.sourceText, signal) : command.sourceLanguage
   throwIfAborted(signal)
-
-  const target = ports.determineTargetLanguage(
-    sourceLanguage,
-    command.targetLanguage,
-    command.isBidirectional && sourceLanguage !== 'unknown',
-    command.bidirectionalPair,
-    command.sourceLanguage === 'auto' ? command.nativeLanguage : null
-  )
+  const target = determineTarget(sourceLanguage)
   if (!target.success) return { status: target.errorType ?? 'same_language', sourceLanguage }
 
-  const value = await buildPreparedTranslation(command, ports, sourceLanguage, target.language, signal)
-  if (!command.forceRefresh && !command.usesTemporaryPrompt) {
+  const { value, usesTemporaryPrompt } = await prepareForLanguages(sourceLanguage, target.language)
+  if (canReadHistory && !usesTemporaryPrompt) {
     const history = await ports.findCached(value.cacheKey)
     throwIfAborted(signal)
     if (history) return { status: 'cache_hit', history, value }
 
-    if (command.mode === 'translate' && command.sourceLanguage !== 'auto') {
+    if (!automatic) {
+      if (!needsPolish) {
+        const polishedHistory = await ports.findCached(`polish-${value.cacheKey}`)
+        throwIfAborted(signal)
+        if (polishedHistory) return { status: 'cache_hit', history: polishedHistory, value }
+      }
       const histories = await ports.findBySourceText(command.sourceText)
       throwIfAborted(signal)
-      const polishedHistory = histories.find((entry) => isCompatibleHistory(entry, value))
-      if (polishedHistory) return { status: 'cache_hit', history: polishedHistory, value }
+      const compatible = histories.find((entry) => isCompatibleHistory(entry, value))
+      if (compatible) return { status: 'cache_hit', history: compatible, value }
     }
   }
 
-  return { status: 'ready', value }
+  const polishPlan = needsPolish ? await ports.plan(target.language, 'polish') : undefined
+  throwIfAborted(signal)
+  return {
+    status: 'ready',
+    value: {
+      ...value,
+      cacheKey:
+        usesTemporaryPrompt || polishPlan?.usesTemporaryPrompt
+          ? `temporary:${uuid()}:${value.cacheKey}`
+          : value.cacheKey,
+      polishModelId: polishPlan?.modelId
+    }
+  }
 }
 
 export const executePreparedTranslation = async (

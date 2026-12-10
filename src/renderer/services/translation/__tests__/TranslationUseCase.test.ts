@@ -37,7 +37,10 @@ const ports = (overrides: Partial<TranslationPreparationPorts> = {}): Translatio
   }),
   findBySourceText: vi.fn(async () => []),
   findCached: vi.fn(async () => undefined),
-  plan: vi.fn(async (_target, operation) => (operation === 'polish' ? polishModelId : modelId)),
+  plan: vi.fn(async (_target, operation) => ({
+    modelId: operation === 'polish' ? polishModelId : modelId,
+    usesTemporaryPrompt: false
+  })),
   ...overrides
 })
 
@@ -82,6 +85,57 @@ describe('TranslationUseCase', () => {
     })
   })
 
+  it.each(['auto', 'en-us'] as const)(
+    'reuses legacy polished history with %s source language',
+    async (sourceLanguage) => {
+      const polished = history({ cacheKey: `polish-translate:${modelId}:old-polish-model:en-us:zh-cn:hello` })
+      const adapter = ports({
+        detectLanguage: async () => {
+          throw new Error('A cache hit should not detect the language')
+        },
+        findBySourceText: async () => [history(), polished],
+        plan: async (_target, operation) => {
+          if (operation === 'polish') throw new Error('A cache hit should not resolve the polish model')
+          return { modelId, usesTemporaryPrompt: false }
+        }
+      })
+
+      await expect(
+        prepareTranslation({ ...command, mode: 'polish_then_translate', sourceLanguage }, adapter)
+      ).resolves.toMatchObject({ status: 'cache_hit', history: polished })
+    }
+  )
+
+  it.each(['polish_then_translate', 'translate'] as const)(
+    'reuses a newly saved polished entry for %s before detecting the language again',
+    async (mode) => {
+      const saved: TranslateHistory[] = []
+      const detectLanguage = vi.fn<TranslationPreparationPorts['detectLanguage']>().mockResolvedValueOnce('en-us')
+      const adapter = ports({ detectLanguage, findBySourceText: async () => saved })
+      const first = await prepareTranslation({ ...command, mode: 'polish_then_translate' }, adapter)
+      if (first.status !== 'ready') throw new Error('Expected a new translation')
+      await executePreparedTranslation(first.value, {
+        postProcess: (content) => content,
+        saveHistory: async (input) => {
+          saved.push(
+            history({
+              ...input,
+              sourceLanguage: parsePersistedLangCode(input.sourceLanguage),
+              targetLanguage: parsePersistedLangCode(input.targetLanguage)
+            })
+          )
+        },
+        translate: async ({ operation }) => (operation === 'polish' ? 'polished' : '译文')
+      })
+
+      await expect(prepareTranslation({ ...command, mode }, adapter)).resolves.toMatchObject({
+        status: 'cache_hit',
+        history: { targetText: '译文' }
+      })
+      expect(detectLanguage).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it.each([
     `polish-translate:old-model:${polishModelId}:en-us:zh-cn:hello`,
     `polish-translate:${modelId}:${polishModelId}:en-us:ja-jp:hello`,
@@ -106,17 +160,23 @@ describe('TranslationUseCase', () => {
   it('keeps temporary-prompt translations out of ordinary history reuse', async () => {
     const ordinary = history()
     let savedHistory = ordinary
+    let activeTemporaryPrompt = true
     const adapter = ports({
       findBySourceText: vi.fn(async () => [savedHistory]),
-      findCached: vi.fn(async (cacheKey) => (cacheKey === savedHistory.cacheKey ? savedHistory : undefined))
+      findCached: vi.fn(async (cacheKey) => (cacheKey === savedHistory.cacheKey ? savedHistory : undefined)),
+      plan: async (_target, operation) => ({
+        modelId: operation === 'polish' ? polishModelId : modelId,
+        usesTemporaryPrompt: activeTemporaryPrompt && operation === 'translate'
+      })
     })
 
-    const prepared = await prepareTranslation({ ...command, usesTemporaryPrompt: true }, adapter)
+    const prepared = await prepareTranslation(command, adapter)
     expect(prepared).toMatchObject({ status: 'ready' })
     if (prepared.status !== 'ready') throw new Error('Expected a new translation')
 
+    activeTemporaryPrompt = false
     const preparedPolish = await prepareTranslation(
-      { ...command, mode: 'polish_then_translate', usesTemporaryPrompt: true },
+      { ...command, mode: 'polish_then_translate', temporaryPromptInPolish: true },
       adapter
     )
     if (preparedPolish.status !== 'ready') throw new Error('Expected a new polished translation')
@@ -159,7 +219,7 @@ describe('TranslationUseCase', () => {
     expect(adapter.detectLanguage).toHaveBeenCalledWith('hello', undefined)
   })
 
-  it('freezes independent polish and translate plans in the cache identity', async () => {
+  it('freezes both execution models and keys the cache by the translation model', async () => {
     const adapter = ports()
     const result = await prepareTranslation({ ...command, mode: 'polish_then_translate' }, adapter)
 
@@ -168,7 +228,7 @@ describe('TranslationUseCase', () => {
       value: {
         translateModelId: modelId,
         polishModelId,
-        cacheKey: `polish-translate:${modelId}:${polishModelId}:en-us:zh-cn:hello`
+        cacheKey: `polish-translate:${modelId}:en-us:zh-cn:hello`
       }
     })
   })

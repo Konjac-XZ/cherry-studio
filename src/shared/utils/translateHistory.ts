@@ -25,10 +25,6 @@ export function createTranslateHistoryCacheKey({
   return `translate:${modelId ?? ''}:${sourceLanguage}:${targetLanguage}:${normalizeTranslateHistoryText(sourceText)}`
 }
 
-export function createPolishTranslateHistoryCacheKey(
-  input: TranslateHistoryCacheIdentity & {
-    polishModelId: UniqueModelId
-  }
-): string {
-  return `polish-translate:${input.modelId ?? ''}:${input.polishModelId}:${input.sourceLanguage}:${input.targetLanguage}:${normalizeTranslateHistoryText(input.sourceText)}`
+export function createPolishTranslateHistoryCacheKey(input: TranslateHistoryCacheIdentity): string {
+  return `polish-${createTranslateHistoryCacheKey(input)}`
 }

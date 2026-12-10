@@ -6,6 +6,7 @@ import { isTranslateLangCode, type TranslateLangCode } from '@shared/data/prefer
 import type { CherryUIMessageChunk } from '@shared/data/types/message'
 import type { UniqueModelId } from '@shared/data/types/model'
 import type { TranslateLanguage, TranslateOperation } from '@shared/data/types/translate'
+import type { OutputFor } from '@shared/ipc/types'
 
 /** Must stay in sync with main-side prefix (validated in `translateService.open`). */
 const TRANSLATE_STREAM_PREFIX = 'translate:'
@@ -23,10 +24,7 @@ export interface TranslateTextOptions {
 export const resolveTranslatePlan = async (
   targetLangCode: TranslateLangCode,
   operation: TranslateOperation = 'translate'
-): Promise<UniqueModelId> => {
-  const result = await ipcApi.request('translate.plan', { targetLangCode, operation })
-  return result.modelId
-}
+): Promise<OutputFor<'translate.plan'>> => ipcApi.request('translate.plan', { targetLangCode, operation })
 
 /**
  * Translate `text` to `targetLanguage` via main's `translate.open` IPC.

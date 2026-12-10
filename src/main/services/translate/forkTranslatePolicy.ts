@@ -30,6 +30,7 @@ interface ResolvedTranslateModel {
 interface ResolvedPayload {
   uniqueModelId: UniqueModelId
   content: string
+  usesTemporaryPrompt: boolean
   reasoningEffort: ReasoningEffortOption
   customParameters: Record<string, unknown>
 }
@@ -101,6 +102,8 @@ export function resolveTranslatePayload(
   const prompt = preferenceService.get(
     operation === 'polish' ? 'feature.translate.prompt.polish' : `feature.translate.prompt.${direction}`
   )
+  const usePromptTemplate = operation !== 'translate' || !isQwenMTModel(resolved.model)
+  const temporaryPrompt = preferenceService.get('feature.translate.prompt.temporary')
   const customizedDictionary = prompt.includes('{{customized_dictionary}}')
     ? buildCustomizedDictionary(
         translateGlossaryService.list({ targetLanguage: targetLanguage.langCode, enabled: true }),
@@ -111,15 +114,14 @@ export function resolveTranslatePayload(
     '{{target_language}}': targetLanguage.value,
     '{{text}}': text,
     '{{customized_dictionary}}': customizedDictionary,
-    '{{temporary_prompt}}': preferenceService.get('feature.translate.prompt.temporary')
+    '{{temporary_prompt}}': temporaryPrompt
   }
-  const content =
-    operation === 'translate' && isQwenMTModel(resolved.model)
-      ? text
-      : prompt.replaceAll(
-          /{{target_language}}|{{text}}|{{customized_dictionary}}|{{temporary_prompt}}/g,
-          (placeholder) => replacements[placeholder]
-        )
+  const content = usePromptTemplate
+    ? prompt.replaceAll(
+        /{{target_language}}|{{text}}|{{customized_dictionary}}|{{temporary_prompt}}/g,
+        (placeholder) => replacements[placeholder]
+      )
+    : text
 
   const parameters = preferenceService.get(
     operation === 'polish'
@@ -148,6 +150,7 @@ export function resolveTranslatePayload(
   return {
     uniqueModelId: resolved.uniqueModelId,
     content,
+    usesTemporaryPrompt: usePromptTemplate && temporaryPrompt.length > 0 && prompt.includes('{{temporary_prompt}}'),
     customParameters: gateTranslateSamplingParameters(
       translateCustomParametersToRecord(parameters),
       resolved.model,

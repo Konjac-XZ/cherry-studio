@@ -492,11 +492,6 @@ const TranslatePageContent: FC = () => {
     targetLanguage,
     temporaryPromptInPolish: Boolean(
       flowSettings.temporaryPrompt && flowSettings.polishPrompt.includes('{{temporary_prompt}}')
-    ),
-    temporaryPromptInTranslation: Boolean(
-      flowSettings.temporaryPrompt &&
-      (flowSettings.nativeToOtherPrompt.includes('{{temporary_prompt}}') ||
-        flowSettings.otherToNativePrompt.includes('{{temporary_prompt}}'))
     )
   })
 

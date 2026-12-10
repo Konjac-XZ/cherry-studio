@@ -21,7 +21,8 @@ function resolveTargetLanguage(targetLangCode: TranslateLangCode) {
 class TranslateService {
   plan(req: InputFor<'translate.plan'>): OutputFor<'translate.plan'> {
     const targetLanguage = resolveTargetLanguage(req.targetLangCode)
-    return { modelId: resolveTranslatePayload('', targetLanguage, req.operation).uniqueModelId }
+    const { uniqueModelId, usesTemporaryPrompt } = resolveTranslatePayload('', targetLanguage, req.operation)
+    return { modelId: uniqueModelId, usesTemporaryPrompt }
   }
 
   open(sender: Electron.WebContents, req: InputFor<'translate.open'>): OutputFor<'translate.open'> {

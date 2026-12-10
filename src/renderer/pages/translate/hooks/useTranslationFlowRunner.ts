@@ -76,7 +76,6 @@ type UseTranslationFlowRunnerParams = {
   t: TFunction
   targetLanguage: TranslateLangCode
   temporaryPromptInPolish: boolean
-  temporaryPromptInTranslation: boolean
 }
 
 export const useTranslationFlowRunner = ({
@@ -109,8 +108,7 @@ export const useTranslationFlowRunner = ({
   sourceText,
   t,
   targetLanguage,
-  temporaryPromptInPolish,
-  temporaryPromptInTranslation
+  temporaryPromptInPolish
 }: UseTranslationFlowRunnerParams) => {
   const activeFlowRef = useRef(0)
   const activeFlowControllerRef = useRef<AbortController | null>(null)
@@ -147,8 +145,6 @@ export const useTranslationFlowRunner = ({
         return
 
       const effectiveMode = modeOverride ?? (replacingActive ? activeModeRef.current : null) ?? mode
-      const usesTemporaryPrompt =
-        temporaryPromptInTranslation || (effectiveMode === 'polish_then_translate' && temporaryPromptInPolish)
       const effectiveSourceLanguage = runOverride.sourceLanguage ?? sourceLanguage
       const effectiveTargetLanguage = runOverride.targetLanguage ?? targetLanguage
       const effectiveBidirectional = runOverride.isBidirectional ?? isBidirectional
@@ -200,11 +196,11 @@ export const useTranslationFlowRunner = ({
         }
 
         const initialStage =
-          effectiveSourceLanguage === 'auto' && effectiveMode === 'translate' && !forceRefresh && !usesTemporaryPrompt
-            ? 'cache'
-            : effectiveSourceLanguage === 'auto'
+          effectiveSourceLanguage !== 'auto'
+            ? 'planning'
+            : forceRefresh || (effectiveMode === 'polish_then_translate' && temporaryPromptInPolish)
               ? 'detecting'
-              : 'planning'
+              : 'cache'
         setFlowStage(initialStage)
         translationWorkspaceService.update(workspaceRunId, { stage: initialStage })
 
@@ -218,7 +214,7 @@ export const useTranslationFlowRunner = ({
             sourceLanguage: effectiveSourceLanguage,
             sourceText: processedSourceText,
             targetLanguage: effectiveTargetLanguage,
-            usesTemporaryPrompt
+            temporaryPromptInPolish
           },
           {
             detectLanguage: async (text, detectionSignal) => {
@@ -432,8 +428,7 @@ export const useTranslationFlowRunner = ({
       sourceText,
       t,
       targetLanguage,
-      temporaryPromptInPolish,
-      temporaryPromptInTranslation
+      temporaryPromptInPolish
     ]
   )
 
