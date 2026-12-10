@@ -6,7 +6,7 @@ import { pick } from 'es-toolkit'
 
 import { loggerService } from '@logger'
 import { Emitter } from '@main/core/lifecycle'
-import { DefaultPreferences } from '@shared/data/preference/preferenceSchemas'
+import { DefaultPreferences } from '@shared/data/preference/effectivePreferenceSchemas'
 import type { PreferenceDefaultScopeType, PreferenceKeyType } from '@shared/data/preference/preferenceTypes'
 
 import { reportMigrationResult } from './applyMigrations'
