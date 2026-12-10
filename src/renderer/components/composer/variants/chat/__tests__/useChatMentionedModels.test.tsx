@@ -2,14 +2,24 @@ import { act, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Model } from '@shared/data/types/model'
+import { createUniqueModelId, type Model } from '@shared/data/types/model'
 
 import { useChatMentionedModels } from '../useChatMentionedModels'
 
-const runtimeModel = { id: 'provider::default' } as Model
-const historyModel = { id: 'provider::history' } as Model
-const mentionedModel = { id: 'provider::mentioned' } as Model
-const otherMentionedModel = { id: 'provider::other-mentioned' } as Model
+const makeModel = (name: string): Model => ({
+  id: createUniqueModelId('provider', name),
+  providerId: 'provider',
+  name,
+  capabilities: [],
+  supportsStreaming: true,
+  isEnabled: true,
+  isHidden: false
+})
+
+const runtimeModel = makeModel('default')
+const historyModel = makeModel('history')
+const mentionedModel = makeModel('mentioned')
+const otherMentionedModel = makeModel('other-mentioned')
 
 function renderSelector(props: Partial<Parameters<typeof useChatMentionedModels>[0]> = {}) {
   const initialProps = {

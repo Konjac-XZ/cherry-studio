@@ -187,15 +187,7 @@ describe('AddMcpServerModal', () => {
     const onSuccess = vi.fn(async (dtos: CreateMcpServerDto[]) => toCreatedServers(dtos))
     const user = userEvent.setup()
 
-    render(
-      <AddMcpServerModal
-        visible
-        onClose={vi.fn()}
-        onSuccess={onSuccess}
-        existingServers={[]}
-        initialImportMethod="json"
-      />
-    )
+    render(<AddMcpServerModal visible onClose={vi.fn()} onSuccess={onSuccess} initialImportMethod="json" />)
 
     fireEvent.change(screen.getByRole('textbox', { name: 'server config' }), {
       target: { value: JSON.stringify({ mcpServers: { filesystem: { command: 'server' } } }) }
